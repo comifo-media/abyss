@@ -129,6 +129,7 @@
   }
   .copy-btn:hover{color:var(--text)}
   .copy-btn[hidden]{display:none}
+  .copy-btn:disabled{opacity:.6;cursor:default}
   ul.titles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
   li.title{
     display:flex;align-items:stretch;
@@ -220,6 +221,7 @@
       <p class="count" id="count"></p>
       <span class="count-actions">
         <button type="button" class="copy-btn" id="unhide" hidden></button>
+        <button type="button" class="copy-btn" id="redetect" hidden>Redétecter les titres</button>
         <button type="button" class="copy-btn" id="copy-locals" hidden>Copier mes ajouts locaux</button>
       </span>
     </div>
@@ -424,6 +426,8 @@ var synopsisInputEl = document.getElementById("synopsis-input");
 var listEl = document.getElementById("titles");
 var countEl = document.getElementById("count");
 var copyBtn = document.getElementById("copy-locals");
+var redetectBtn = document.getElementById("redetect");
+var redetectLabel = "Redétecter les titres";
 var unhideBtn = document.getElementById("unhide");
 var copyLabel = "Copier mes ajouts locaux";
 var emptyEl = document.getElementById("empty-list");
@@ -516,6 +520,14 @@ function renderList() {
   var hiddenCount = hiddenCodes.filter(function (code) {
     return commonTitles.some(function (t) { return t.code === code; });
   }).length;
+  /* Redétection proposée seulement s'il reste des titres locaux en code
+     provisoire (titre égal au code). */
+  var provisionalCount = titles.filter(function (t) {
+    return t.local && t.titre === t.code;
+  }).length;
+  redetectBtn.hidden = provisionalCount === 0;
+  redetectBtn.disabled = addingBatch;
+  redetectBtn.textContent = redetectLabel;
   unhideBtn.hidden = hiddenCount === 0;
   unhideBtn.textContent = hiddenCount > 1
     ? "Réafficher " + hiddenCount + " titres masqués"
@@ -867,7 +879,27 @@ function autoGrowAddInput() {
 addInputEl.addEventListener("input", autoGrowAddInput);
 
 /* Détection du titre : Abyss bloque la lecture directe de sa page lecteur
-   depuis un autre site, Microlink la lit à la place de la page. */
+   depuis un autre site, Microlink la lit à la place de la page. Le plan
+   gratuit de Microlink limite à 5 requêtes par fenêtre (en-têtes
+   x-rate-limit-*) : les détections partent donc une à une, espacées, et
+   s'arrêtent net dès que le quota répond, pour ne pas gaspiller de
+   requêtes. Le cache Microlink par défaut est conservé tel quel. */
+function parseRateLimitReset(res) {
+  var retryAfter = res.headers.get("retry-after");
+  if (retryAfter) {
+    var seconds = Number(retryAfter);
+    if (isFinite(seconds) && seconds > 0) return Date.now() + seconds * 1000;
+    var retryDate = Date.parse(retryAfter);
+    if (isFinite(retryDate) && retryDate > Date.now()) return retryDate;
+  }
+  var reset = Number(res.headers.get("x-rate-limit-reset"));
+  if (isFinite(reset) && reset > 0) {
+    var resetMs = reset < 1e12 ? reset * 1000 : reset;
+    if (resetMs > Date.now()) return resetMs;
+  }
+  return null;
+}
+
 function detectTitle(code) {
   var url = "https://api.microlink.io/?url=" +
     encodeURIComponent("https://abyssplayer.com/?v=" + code) +
@@ -875,19 +907,93 @@ function detectTitle(code) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
   return fetch(url, { signal: controller ? controller.signal : undefined })
-    .then(function (res) { return res.ok ? res.json() : null; })
-    .then(function (data) {
-      if (timer) clearTimeout(timer);
-      var titre = data && data.data && typeof data.data.title === "string"
-        ? data.data.title.trim() : "";
-      titre = titre.replace(/\s*[-|–—·]\s*Abyss(\.to|player\.com)?\s*$/i, "").trim();
-      if (!titre || titre.toLowerCase() === "abyss" || titre === code) return "";
-      return titre;
+    .then(function (res) {
+      var reset = parseRateLimitReset(res);
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (timer) clearTimeout(timer);
+        var errorCode = data && typeof data.code === "string" ? data.code : "";
+        var errorMessage = data && typeof data.message === "string" ? data.message : "";
+        var rateLimited = res.status === 429 ||
+          /rate|quota|too many/i.test(errorCode + " " + errorMessage);
+        if (rateLimited) return { titre: "", rateLimited: true, reset: reset };
+        if (!res.ok || !data || data.status === "fail") {
+          return { titre: "", rateLimited: false, reset: reset };
+        }
+        var titre = data.data && typeof data.data.title === "string"
+          ? data.data.title.trim() : "";
+        titre = titre.replace(/\s*[-|–—·]\s*Abyss(\.to|player\.com)?\s*$/i, "").trim();
+        if (!titre || titre.toLowerCase() === "abyss" || titre === code) titre = "";
+        return { titre: titre, rateLimited: false, reset: reset };
+      });
     })
     .catch(function () {
       if (timer) clearTimeout(timer);
-      return "";
+      return { titre: "", rateLimited: false, reset: null };
     });
+}
+
+var DETECT_PAUSE_MS = 1200;
+
+function wait(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+/* Détections séquentielles, une requête à la fois avec une pause entre
+   chacune. Au premier refus de quota, on s'arrête : les codes restants,
+   celui refusé compris, gardent leur code provisoire. onProgress reçoit le
+   nombre de détections terminées. */
+function detectSequentially(codes, onProgress) {
+  var titres = codes.map(function () { return ""; });
+  var index = 0;
+  function step() {
+    if (index >= codes.length) {
+      return Promise.resolve({
+        titres: titres, rateLimited: false, reset: null, stoppedAt: codes.length
+      });
+    }
+    return detectTitle(codes[index]).then(function (result) {
+      if (result.rateLimited) {
+        return {
+          titres: titres, rateLimited: true,
+          reset: result.reset, stoppedAt: index
+        };
+      }
+      titres[index] = result.titre;
+      index++;
+      if (onProgress) onProgress(index);
+      if (index >= codes.length) {
+        return {
+          titres: titres, rateLimited: false, reset: null, stoppedAt: codes.length
+        };
+      }
+      return wait(DETECT_PAUSE_MS).then(step);
+    });
+  }
+  return step();
+}
+
+function formatReset(resetMs) {
+  var date = new Date(resetMs);
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var heure = pad(date.getHours()) + " h " + pad(date.getMinutes());
+  var now = new Date();
+  var sameDay = date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  return sameDay
+    ? "après " + heure
+    : "le " + pad(date.getDate()) + "/" + pad(date.getMonth() + 1) + "/" +
+      date.getFullYear() + " à " + heure;
+}
+
+function quotaMessage(count, resetMs) {
+  var message = "quota de détection atteint, " +
+    plural(count, "titre à renommer", "titres à renommer");
+  if (resetMs) message += ", réessaie " + formatReset(resetMs);
+  return message;
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 var addingBatch = false;
@@ -940,7 +1046,7 @@ function handleAdd() {
     rebuildTitles();
   }
 
-  function summary(added, undetected, titleDuplicates) {
+  function summary(added, undetected, titleDuplicates, quota) {
     var parts = [];
     if (added) parts.push(plural(added, "ajouté", "ajoutés"));
     if (alreadyPresent) parts.push(plural(alreadyPresent, "déjà présent", "déjà présents"));
@@ -949,6 +1055,7 @@ function handleAdd() {
     }
     if (illisible.length) parts.push(plural(illisible.length, "illisible", "illisibles"));
     if (undetected) parts.push(plural(undetected, "titre non détecté", "titres non détectés"));
+    if (quota) parts.push(quotaMessage(quota.count, quota.reset));
     if (titleDuplicates) {
       parts.push(plural(titleDuplicates,
         "titre déjà présent sous un autre code",
@@ -977,32 +1084,25 @@ function handleAdd() {
     return;
   }
 
-  /* Détection des titres, trois à la fois pour ne pas marteler Microlink,
-     ordre collé préservé quel que soit l'ordre des réponses. */
+  /* Détection des titres, une à la fois avec pause entre requêtes : le
+     quota gratuit Microlink ne supporte pas les lots en parallèle. Ordre
+     collé préservé, arrêt net si le quota répond. */
   addingBatch = true;
   addBtnEl.disabled = true;
   addInputEl.disabled = true;
+  redetectBtn.disabled = true;
   showAddStatus("");
-  var detected = new Array(toAdd.length);
-  var nextIndex = 0;
-  var doneCount = 0;
-  function updateProgress() {
+  function updateProgress(doneCount) {
     addBtnEl.textContent = single
       ? "Ajout…"
       : "Ajout " + doneCount + "/" + toAdd.length + "…";
   }
-  updateProgress();
-  function worker() {
-    if (nextIndex >= toAdd.length) return Promise.resolve();
-    var index = nextIndex++;
-    return detectTitle(toAdd[index]).then(function (titre) {
-      detected[index] = titre;
-      doneCount++;
-      updateProgress();
-      return worker();
-    });
-  }
-  Promise.all([worker(), worker(), worker()]).then(function () {
+  updateProgress(0);
+  detectSequentially(toAdd, updateProgress).then(function (detection) {
+    var detected = detection.titres;
+    var quota = detection.rateLimited
+      ? { count: toAdd.length - detection.stoppedAt, reset: detection.reset }
+      : null;
     addingBatch = false;
     addBtnEl.disabled = false;
     addInputEl.disabled = false;
@@ -1049,13 +1149,17 @@ function handleAdd() {
     renderPlayer();
     renderList();
     if (single) {
-      if (undetected) {
+      if (quota) {
+        showAddStatus(capitalize(quotaMessage(quota.count, quota.reset)) + ".", true);
+      } else if (undetected) {
         showAddStatus("Titre non détecté : renomme-le au crayon dans la liste.", true);
       } else if (titleDuplicates) {
         showAddStatus("Titre déjà présent sous un autre code.", false, true);
       }
     } else {
-      showAddStatus(summary(items.length, undetected, titleDuplicates),
+      showAddStatus(
+        summary(items.length, undetected - (quota ? quota.count : 0),
+          titleDuplicates, quota),
         illisible.length > 0, true);
     }
   });
@@ -1064,6 +1168,65 @@ function handleAdd() {
 addFormEl.addEventListener("submit", function (event) {
   event.preventDefault();
   handleAdd();
+});
+
+/* Redétection des seuls titres locaux restés en code provisoire, même
+   régime séquentiel espacé, arrêt net sur quota. Un titre déjà détecté ou
+   renommé entre-temps n'est jamais redétecté. */
+redetectBtn.addEventListener("click", function () {
+  if (addingBatch) return;
+  var codes = titles
+    .filter(function (t) { return t.local && t.titre === t.code; })
+    .map(function (t) { return t.code; });
+  if (!codes.length) return;
+  addingBatch = true;
+  addBtnEl.disabled = true;
+  addInputEl.disabled = true;
+  redetectBtn.disabled = true;
+  showAddStatus("");
+  redetectLabel = "Redétection 0/" + codes.length + "…";
+  redetectBtn.textContent = redetectLabel;
+  detectSequentially(codes, function (doneCount) {
+    redetectLabel = "Redétection " + doneCount + "/" + codes.length + "…";
+    redetectBtn.textContent = redetectLabel;
+  }).then(function (detection) {
+    var updated = 0;
+    codes.forEach(function (code, i) {
+      var titre = detection.titres[i];
+      if (!titre) return;
+      localTitles.forEach(function (t) {
+        if (t.code === code && t.titre === t.code) {
+          t.titre = titre;
+          updated++;
+        }
+      });
+    });
+    if (updated) saveLocals();
+    addingBatch = false;
+    addBtnEl.disabled = false;
+    addInputEl.disabled = false;
+    redetectLabel = "Redétecter les titres";
+    rebuildTitles();
+    var current = selected();
+    if (current) {
+      currentTitleEl.textContent = current.titre;
+      document.title = current.titre + " — Lecteur Abyss";
+    }
+    renderList();
+    var quotaCount = detection.rateLimited
+      ? codes.length - detection.stoppedAt : 0;
+    var stillUndetected = codes.length - updated - quotaCount;
+    var parts = [];
+    if (updated) parts.push(plural(updated, "titre redétecté", "titres redétectés"));
+    if (stillUndetected > 0) {
+      parts.push(plural(stillUndetected,
+        "titre toujours non détecté", "titres toujours non détectés"));
+    }
+    if (quotaCount) parts.push(quotaMessage(quotaCount, detection.reset));
+    if (!parts.length) parts.push("aucun titre redétecté");
+    showAddStatus(capitalize(parts.join(", ")) + ".",
+      updated === 0, !quotaCount);
+  });
 });
 
 /* Entrée valide un code seul ; dès qu'il y a plusieurs lignes, Entrée
