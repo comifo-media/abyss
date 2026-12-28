@@ -79,6 +79,7 @@
   .linklike:hover{color:var(--text)}
   .notice{margin:8px 0 0;font-size:.88rem;line-height:1.45;color:var(--dim)}
   .notice:empty{display:none}
+  .privacy{margin:2px 0 0;font-size:.78rem;line-height:1.45;color:var(--dim)}
   #manual-wrap{margin-top:8px}
   #manual-wrap[hidden]{display:none}
   #manual-wrap input{width:100%}
@@ -154,6 +155,7 @@
         <input type="text" id="manual-title" placeholder="Titre manuel (optionnel)" aria-label="Titre manuel (optionnel)" autocomplete="off">
       </div>
       <button type="button" class="linklike" id="manual-toggle">Donner le titre moi-même</button>
+      <p class="privacy">Sans titre manuel, le code est envoyé au service de métadonnées Microlink pour détecter le titre : Abyss bloque la lecture directe depuis GitHub Pages.</p>
       <p class="notice" id="notice" role="status"></p>
     </form>
 
@@ -492,29 +494,69 @@ function extractCode(input) {
   return /^[A-Za-z0-9_-]{4,32}$/.test(trimmed) ? trimmed : null;
 }
 
-/* Détection du titre depuis la page publique du lecteur, quand le navigateur
-   l'autorise. Abyss ne renvoie pas d'en-tête CORS, donc la lecture échoue le
-   plus souvent : dans ce cas on garde le code comme titre provisoire. */
-function detectTitle(code) {
+/* Détection du titre. Abyss ne renvoie aucun en-tête CORS : depuis GitHub
+   Pages, le navigateur bloque donc la lecture directe de la page du lecteur.
+   On passe par le service de métadonnées Microlink, qui autorise les
+   requêtes cross-origin. Le paramètre prerender=false est indispensable :
+   sans lui, Microlink exécute la page, le lecteur se croit ouvert en pleine
+   page et redirige vers abyss.to, d'où un titre générique. En secours, on
+   tente quand même la lecture directe (elle passe si la page est servie
+   depuis une origine autorisée). Si tout échoue, le code sert de titre
+   provisoire, renommable au crayon. */
+function cleanDetectedTitle(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  var title = raw.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts)$/i, "").replace(/\s+/g, " ").trim();
+  if (!title || /^video not found$/i.test(title) || /^free video hosting \| abyss\.to$/i.test(title)) {
+    return null;
+  }
+  return title;
+}
+
+function fetchWithTimeout(url, timeoutMs) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  var timer = controller ? setTimeout(function () { controller.abort(); }, 6000) : null;
-  return fetch("https://abyssplayer.com/?v=" + encodeURIComponent(code), {
+  var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
+  return fetch(url, {
     signal: controller ? controller.signal : undefined,
     referrerPolicy: "no-referrer"
   }).then(function (res) {
+    if (timer) clearTimeout(timer);
+    return res;
+  }, function (err) {
+    if (timer) clearTimeout(timer);
+    throw err;
+  });
+}
+
+function detectTitleViaMicrolink(code) {
+  var target = "https://abyssplayer.com/?v=" + encodeURIComponent(code);
+  var url = "https://api.microlink.io?url=" + encodeURIComponent(target) + "&prerender=false";
+  return fetchWithTimeout(url, 10000).then(function (res) {
     if (!res.ok) return null;
-    return res.text();
-  }).then(function (html) {
-    if (timer) clearTimeout(timer);
-    if (!html) return null;
-    var match = html.match(/<title>([^<]*)<\/title>/i);
-    var raw = match ? match[1].trim() : "";
-    if (!raw || /^video not found$/i.test(raw)) return null;
-    var title = raw.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts)$/i, "").replace(/\s+/g, " ").trim();
-    return title || null;
-  }).catch(function () {
-    if (timer) clearTimeout(timer);
-    return null;
+    return res.json();
+  }).then(function (json) {
+    if (!json || json.status !== "success" || !json.data) return null;
+    return cleanDetectedTitle(json.data.title);
+  }).catch(function () { return null; });
+}
+
+function detectTitleDirect(code) {
+  return fetchWithTimeout("https://abyssplayer.com/?v=" + encodeURIComponent(code), 6000)
+    .then(function (res) {
+      if (!res.ok) return null;
+      return res.text();
+    }).then(function (html) {
+      if (!html) return null;
+      var match = html.match(/<title>([^<]*)<\/title>/i);
+      if (!match) return null;
+      var decoder = document.createElement("textarea");
+      decoder.innerHTML = match[1];
+      return cleanDetectedTitle(decoder.value);
+    }).catch(function () { return null; });
+}
+
+function detectTitle(code) {
+  return detectTitleViaMicrolink(code).then(function (title) {
+    return title || detectTitleDirect(code);
   });
 }
 
@@ -551,7 +593,8 @@ addForm.addEventListener("submit", function (event) {
   }
   var manual = manualInput.value.trim();
   function finish(title, detected) {
-    titles.push({ code: code, title: title });
+    /* Le dernier ajouté va en haut de la liste. */
+    titles.unshift({ code: code, title: title });
     saveTitles();
     codeInput.value = "";
     manualInput.value = "";
@@ -561,10 +604,10 @@ addForm.addEventListener("submit", function (event) {
     select(code);
     renderList();
     noticeEl.textContent = detected
-      ? "Ajouté : « " + title + " » (titre détecté)."
+      ? "Ajouté en haut de la liste : « " + title + " » (titre détecté)."
       : manual
-        ? "Ajouté : « " + title + " »."
-        : "Ajouté avec le code comme titre provisoire : le titre n'a pas pu être détecté depuis le lecteur, renomme-le avec le crayon si besoin.";
+        ? "Ajouté en haut de la liste : « " + title + " »."
+        : "Ajouté en haut de la liste avec le code comme titre provisoire : le titre n'a pas pu être détecté, renomme-le avec le crayon si besoin.";
   }
   if (manual) { finish(manual, false); return; }
   addBtn.disabled = true;
