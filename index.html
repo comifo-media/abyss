@@ -10,8 +10,10 @@
   /* Bleu nuit, modèle Abyss validé le 28/12/2026 : pièce bleu nuit profonde,
      accent orange chaud. La liste commune vit dans titres.json, à côté de
      cette page dans le repo GitHub : PC et téléphone lisent le même fichier.
-     Si titres.json est absent ou illisible, la liste de secours embarquée
-     ci-dessous prend le relais. */
+     Les titres ajoutés manuellement vivent dans le navigateur de l'appareil,
+     en tête de liste, marqués « local », jusqu'à leur entrée dans
+     titres.json. Si titres.json est absent ou illisible, la liste de secours
+     embarquée ci-dessous prend le relais. */
   :root{
     --bg:#0a1128; --surface:#101c38; --surface-alt:#16224a;
     --text:#e8edfb; --dim:#9fb0d4; --border:#26355c;
@@ -81,6 +83,7 @@
     color:var(--on-accent);font-size:.9rem;font-weight:650;
   }
   .btn-primary:hover{filter:brightness(1.08)}
+  .btn-primary:disabled{opacity:.6;cursor:default;filter:none}
   .chip{
     display:inline-flex;align-items:center;gap:5px;min-height:40px;
     padding:6px 12px;border:0;border-radius:8px;
@@ -88,6 +91,14 @@
   }
   .chip:hover{filter:brightness(1.25)}
   .local-note{margin:0 0 0 4px;font-size:.8rem;color:var(--dim)}
+
+  .add-form{display:flex;gap:6px;margin-bottom:10px}
+  .add-form input{
+    flex:1;min-width:0;min-height:40px;padding:8px 12px;border-radius:8px;
+    background:var(--surface);color:var(--text);border:1px solid var(--border);
+  }
+  .add-error{margin:0 0 10px;font-size:.85rem;color:#f2a58c}
+  .add-error[hidden]{display:none}
 
   .search{position:relative}
   .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
@@ -97,18 +108,29 @@
   }
   input::placeholder{color:var(--dim)}
   input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+  .count-row{
+    display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+    margin:16px 0 8px;
+  }
   .count{
-    margin:16px 0 8px;font-size:.78rem;font-weight:700;
+    margin:0;font-size:.78rem;font-weight:700;
     letter-spacing:.06em;text-transform:uppercase;color:var(--dim);
   }
+  .copy-btn{
+    padding:4px;border:0;background:none;white-space:nowrap;
+    color:var(--dim);font-size:.8rem;text-decoration:underline;text-underline-offset:2px;
+  }
+  .copy-btn:hover{color:var(--text)}
+  .copy-btn[hidden]{display:none}
   ul.titles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
   li.title{
+    display:flex;align-items:stretch;
     background:var(--surface);border:1px solid var(--border);
     border-radius:var(--radius);overflow:hidden;
   }
   li.title.selected{background:var(--surface-alt);border-color:var(--accent)}
   .title-select{
-    display:flex;align-items:center;gap:10px;width:100%;min-height:52px;
+    display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:52px;
     padding:10px 12px;border:0;background:none;color:var(--text);text-align:left;
   }
   .play-badge{
@@ -119,7 +141,24 @@
   li.title.selected .play-badge{background:var(--accent);color:var(--on-accent)}
   .title-text{min-width:0}
   .title-name{display:block;font-size:.92rem;font-weight:550;line-height:1.35;overflow-wrap:anywhere}
+  .local-pill{
+    display:inline-block;margin-left:7px;padding:0 7px;vertical-align:1px;
+    border:1px solid var(--border);border-radius:999px;
+    font-size:.68rem;font-weight:600;color:var(--dim);white-space:nowrap;
+  }
   .title-code{display:block;font-size:.78rem;color:var(--dim)}
+  .title-actions{display:flex;align-items:center;gap:2px;padding-right:6px}
+  .icon-btn{
+    display:flex;align-items:center;justify-content:center;
+    width:36px;height:36px;border:0;border-radius:8px;background:none;color:var(--dim);
+  }
+  .icon-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
+  .title-editor{flex:1;min-width:0;padding:10px 12px}
+  .title-editor p{margin:0 0 8px;font-size:.9rem;overflow-wrap:anywhere}
+  .title-editor input{
+    width:100%;min-height:40px;padding:8px 12px;border-radius:8px;
+    background:var(--bg);color:var(--text);border:1px solid var(--border);
+  }
   .empty-list{margin:12px 0 0;font-size:.9rem;color:var(--dim)}
 </style>
 </head>
@@ -147,12 +186,23 @@
   </main>
 
   <aside>
+    <form class="add-form" id="add-form">
+      <input type="text" id="add-input" placeholder="Code Abyss ou lien du lecteur"
+             aria-label="Code Abyss ou lien du lecteur"
+             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="btn-primary" id="add-btn">Ajouter</button>
+    </form>
+    <p class="add-error" id="add-error" aria-live="polite" hidden></p>
+
     <div class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input type="search" id="search" placeholder="Rechercher dans la liste" aria-label="Rechercher dans la liste" autocomplete="off">
     </div>
 
-    <p class="count" id="count"></p>
+    <div class="count-row">
+      <p class="count" id="count"></p>
+      <button type="button" class="copy-btn" id="copy-locals" hidden>Copier mes ajouts locaux</button>
+    </div>
     <ul class="titles" id="titles"></ul>
     <p class="empty-list" id="empty-list" hidden></p>
   </aside>
@@ -186,9 +236,18 @@ var FALLBACK = [
 
 var SELECTED_KEY = "lecteur-abyss:selected-code";
 var SYNOPSIS_KEY = "lecteur-abyss:synopsis:v1";
+var LOCAL_KEY = "lecteur-abyss:ajouts-locaux:v1";
 
+/* Trois couches : la liste commune (titres.json), les ajouts manuels gardés
+   sur l'appareil, et la fusion affichée (locaux en tête, puis commune). */
+var commonTitles = [];
+var localTitles = [];
 var titles = [];
+var commonLoaded = false;
 var selectedCode = null;
+var renderedCode = null;
+var editingCode = null;
+var confirmingCode = null;
 try { selectedCode = localStorage.getItem(SELECTED_KEY); } catch (e) {}
 
 /* Synopsis modifiés dans la page : gardés sur l'appareil, par code, et
@@ -209,6 +268,50 @@ function saveSynopsisOverrides() {
   try { localStorage.setItem(SYNOPSIS_KEY, JSON.stringify(synopsisOverrides)); } catch (e) {}
 }
 
+function normalizeList(data) {
+  if (!Array.isArray(data)) return null;
+  var seen = {};
+  var result = [];
+  data.forEach(function (item) {
+    if (!item || typeof item.code !== "string") return;
+    var titre = typeof item.titre === "string" ? item.titre
+      : (typeof item.title === "string" ? item.title : "");
+    var code = item.code.trim();
+    if (!code || !titre.trim() || seen[code]) return;
+    seen[code] = true;
+    result.push({
+      titre: titre.trim(),
+      code: code,
+      synopsis: typeof item.synopsis === "string" ? item.synopsis.trim() : ""
+    });
+  });
+  return result.length ? result : null;
+}
+
+try {
+  var rawLocals = localStorage.getItem(LOCAL_KEY);
+  if (rawLocals) localTitles = normalizeList(JSON.parse(rawLocals)) || [];
+} catch (e) {}
+
+function saveLocals() {
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(localTitles)); } catch (e) {}
+}
+
+/* Fusion : ajouts locaux en tête (dernier ajouté en premier), puis liste
+   commune, sans doublon de code. */
+function rebuildTitles() {
+  var commonCodes = {};
+  commonTitles.forEach(function (t) { commonCodes[t.code] = true; });
+  titles = localTitles
+    .filter(function (t) { return !commonCodes[t.code]; })
+    .map(function (t) {
+      return { titre: t.titre, code: t.code, synopsis: t.synopsis || "", local: true };
+    })
+    .concat(commonTitles.map(function (t) {
+      return { titre: t.titre, code: t.code, synopsis: t.synopsis || "", local: false };
+    }));
+}
+
 var playerEl = document.getElementById("player");
 var currentTitleEl = document.getElementById("current-title");
 var currentCodeEl = document.getElementById("current-code");
@@ -219,8 +322,13 @@ var synopsisEditorEl = document.getElementById("synopsis-editor");
 var synopsisInputEl = document.getElementById("synopsis-input");
 var listEl = document.getElementById("titles");
 var countEl = document.getElementById("count");
+var copyBtn = document.getElementById("copy-locals");
 var emptyEl = document.getElementById("empty-list");
 var searchEl = document.getElementById("search");
+var addFormEl = document.getElementById("add-form");
+var addInputEl = document.getElementById("add-input");
+var addBtnEl = document.getElementById("add-btn");
+var addErrorEl = document.getElementById("add-error");
 
 function selected() {
   return titles.find(function (t) { return t.code === selectedCode; }) || null;
@@ -236,6 +344,7 @@ function effectiveSynopsis(item) {
 
 function renderPlayer() {
   var current = selected();
+  renderedCode = current ? current.code : null;
   playerEl.innerHTML = "";
   synopsisEditorEl.hidden = true;
   synopsisEditBtn.hidden = false;
@@ -245,9 +354,9 @@ function renderPlayer() {
     synopsisBlockEl.hidden = true;
     var empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = titles.length
-      ? "Choisis un titre dans la liste."
-      : "Chargement de la liste…";
+    empty.textContent = !commonLoaded
+      ? "Chargement de la liste…"
+      : (titles.length ? "Choisis un titre dans la liste." : "La liste est vide.");
     playerEl.appendChild(empty);
     document.title = "Lecteur Abyss";
     return;
@@ -281,43 +390,90 @@ function renderSynopsis() {
 }
 
 var PLAY_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+var PENCIL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+var TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
 
 function renderList() {
   var query = searchEl.value.trim().toLowerCase();
   var visible = query
     ? titles.filter(function (t) { return t.titre.toLowerCase().indexOf(query) !== -1; })
     : titles;
+  var localCount = titles.filter(function (t) { return t.local; }).length;
   countEl.textContent = titles.length
-    ? titles.length + (titles.length > 1 ? " titres" : " titre")
+    ? titles.length + (titles.length > 1 ? " titres" : " titre") +
+      (localCount ? " · " + localCount + (localCount > 1 ? " locaux" : " local") : "")
     : "";
+  copyBtn.hidden = localCount === 0;
   listEl.innerHTML = "";
 
   visible.forEach(function (item) {
     var li = document.createElement("li");
     li.className = "title" + (item.code === selectedCode ? " selected" : "");
 
-    var selectBtn = document.createElement("button");
-    selectBtn.type = "button";
-    selectBtn.className = "title-select";
-    if (item.code === selectedCode) selectBtn.setAttribute("aria-current", "true");
-    var badge = document.createElement("span");
-    badge.className = "play-badge";
-    badge.innerHTML = PLAY_ICON;
-    var text = document.createElement("span");
-    text.className = "title-text";
-    var name = document.createElement("span");
-    name.className = "title-name";
-    name.textContent = item.titre;
-    var code = document.createElement("span");
-    code.className = "title-code";
-    code.textContent = item.code;
-    text.appendChild(name);
-    text.appendChild(code);
-    selectBtn.appendChild(badge);
-    selectBtn.appendChild(text);
-    selectBtn.addEventListener("click", function () { select(item.code); });
+    if (item.local && item.code === editingCode) {
+      li.appendChild(buildRenameEditor(item));
+    } else if (item.local && item.code === confirmingCode) {
+      li.appendChild(buildDeleteConfirm(item));
+    } else {
+      var selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "title-select";
+      if (item.code === selectedCode) selectBtn.setAttribute("aria-current", "true");
+      var badge = document.createElement("span");
+      badge.className = "play-badge";
+      badge.innerHTML = PLAY_ICON;
+      var text = document.createElement("span");
+      text.className = "title-text";
+      var name = document.createElement("span");
+      name.className = "title-name";
+      name.textContent = item.titre;
+      if (item.local) {
+        var pill = document.createElement("span");
+        pill.className = "local-pill";
+        pill.textContent = "local";
+        pill.title = "Ajouté sur cet appareil, pas encore dans la liste commune";
+        name.appendChild(pill);
+      }
+      var code = document.createElement("span");
+      code.className = "title-code";
+      code.textContent = item.code;
+      text.appendChild(name);
+      text.appendChild(code);
+      selectBtn.appendChild(badge);
+      selectBtn.appendChild(text);
+      selectBtn.addEventListener("click", function () { select(item.code); });
+      li.appendChild(selectBtn);
 
-    li.appendChild(selectBtn);
+      if (item.local) {
+        var actions = document.createElement("span");
+        actions.className = "title-actions";
+        var renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "icon-btn";
+        renameBtn.innerHTML = PENCIL_ICON;
+        renameBtn.setAttribute("aria-label", "Renommer « " + item.titre + " »");
+        renameBtn.addEventListener("click", function () {
+          editingCode = item.code;
+          confirmingCode = null;
+          renderList();
+          var input = listEl.querySelector(".title-editor input");
+          if (input) { input.focus(); input.select(); }
+        });
+        var deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "icon-btn";
+        deleteBtn.innerHTML = TRASH_ICON;
+        deleteBtn.setAttribute("aria-label", "Supprimer « " + item.titre + " »");
+        deleteBtn.addEventListener("click", function () {
+          confirmingCode = item.code;
+          editingCode = null;
+          renderList();
+        });
+        actions.appendChild(renameBtn);
+        actions.appendChild(deleteBtn);
+        li.appendChild(actions);
+      }
+    }
     listEl.appendChild(li);
   });
 
@@ -327,6 +483,98 @@ function renderList() {
   } else {
     emptyEl.hidden = true;
   }
+}
+
+function buildRenameEditor(item) {
+  var box = document.createElement("div");
+  box.className = "title-editor";
+  var input = document.createElement("input");
+  input.type = "text";
+  input.value = item.titre;
+  input.setAttribute("aria-label", "Nouveau titre");
+  var actions = document.createElement("div");
+  actions.className = "editor-actions";
+  var saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "btn-primary";
+  saveBtn.textContent = "Enregistrer";
+  var cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "chip";
+  cancelBtn.textContent = "Annuler";
+  actions.appendChild(saveBtn);
+  actions.appendChild(cancelBtn);
+  box.appendChild(input);
+  box.appendChild(actions);
+
+  function save() {
+    var value = input.value.trim();
+    editingCode = null;
+    if (value) {
+      localTitles.forEach(function (t) {
+        if (t.code === item.code) t.titre = value;
+      });
+      saveLocals();
+      rebuildTitles();
+      if (selectedCode === item.code) {
+        currentTitleEl.textContent = value;
+        document.title = value + " — Lecteur Abyss";
+      }
+    }
+    renderList();
+  }
+  saveBtn.addEventListener("click", save);
+  cancelBtn.addEventListener("click", function () {
+    editingCode = null;
+    renderList();
+  });
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") save();
+    if (event.key === "Escape") { editingCode = null; renderList(); }
+  });
+  return box;
+}
+
+function buildDeleteConfirm(item) {
+  var box = document.createElement("div");
+  box.className = "title-editor";
+  var question = document.createElement("p");
+  question.textContent = "Supprimer « " + item.titre + " » de cet appareil ?";
+  var actions = document.createElement("div");
+  actions.className = "editor-actions";
+  var deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "btn-primary";
+  deleteBtn.textContent = "Supprimer";
+  var cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "chip";
+  cancelBtn.textContent = "Annuler";
+  actions.appendChild(deleteBtn);
+  actions.appendChild(cancelBtn);
+  box.appendChild(question);
+  box.appendChild(actions);
+
+  deleteBtn.addEventListener("click", function () {
+    confirmingCode = null;
+    localTitles = localTitles.filter(function (t) { return t.code !== item.code; });
+    saveLocals();
+    rebuildTitles();
+    if (selectedCode === item.code) {
+      selectedCode = titles.length ? titles[0].code : null;
+      try {
+        if (selectedCode) localStorage.setItem(SELECTED_KEY, selectedCode);
+        else localStorage.removeItem(SELECTED_KEY);
+      } catch (e) {}
+      renderPlayer();
+    }
+    renderList();
+  });
+  cancelBtn.addEventListener("click", function () {
+    confirmingCode = null;
+    renderList();
+  });
+  return box;
 }
 
 function select(code) {
@@ -368,30 +616,125 @@ document.getElementById("synopsis-save").addEventListener("click", function () {
 
 searchEl.addEventListener("input", renderList);
 
+/* Ajout manuel : code seul, lien du lecteur (abyssplayer.com/?v=... ou
+   player.abyssplayer.com/...), ou code d'intégration iframe collé tel quel. */
+function extractCode(raw) {
+  var s = (raw || "").trim();
+  if (!s) return null;
+  var match = s.match(/abyssplayer\.com\/\?v=([A-Za-z0-9_-]+)/) ||
+              s.match(/player\.abyssplayer\.com\/([A-Za-z0-9_-]+)/);
+  if (match) return match[1];
+  if (/^[A-Za-z0-9_-]{4,}$/.test(s)) return s;
+  return null;
+}
+
+function showAddError(message) {
+  addErrorEl.textContent = message || "";
+  addErrorEl.hidden = !message;
+}
+
+/* Détection du titre : Abyss bloque la lecture directe de sa page lecteur
+   depuis un autre site, Microlink la lit à la place de la page. */
+function detectTitle(code) {
+  var url = "https://api.microlink.io/?url=" +
+    encodeURIComponent("https://abyssplayer.com/?v=" + code) +
+    "&prerender=false";
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
+  return fetch(url, { signal: controller ? controller.signal : undefined })
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (data) {
+      if (timer) clearTimeout(timer);
+      var titre = data && data.data && typeof data.data.title === "string"
+        ? data.data.title.trim() : "";
+      titre = titre.replace(/\s*[-|–—·]\s*Abyss(\.to|player\.com)?\s*$/i, "").trim();
+      if (!titre || titre.toLowerCase() === "abyss" || titre === code) return "";
+      return titre;
+    })
+    .catch(function () {
+      if (timer) clearTimeout(timer);
+      return "";
+    });
+}
+
+addFormEl.addEventListener("submit", function (event) {
+  event.preventDefault();
+  var code = extractCode(addInputEl.value);
+  if (!code) {
+    showAddError("Code illisible : colle le code Abyss, le lien du lecteur ou le code d'intégration.");
+    return;
+  }
+  var existing = titles.find(function (t) { return t.code === code; });
+  if (existing) {
+    showAddError("« " + existing.titre + " » est déjà dans la liste.");
+    select(code);
+    return;
+  }
+  showAddError("");
+  addBtnEl.disabled = true;
+  addBtnEl.textContent = "Ajout…";
+  detectTitle(code).then(function (titre) {
+    addBtnEl.disabled = false;
+    addBtnEl.textContent = "Ajouter";
+    localTitles.unshift({ titre: titre || code, code: code, synopsis: "" });
+    saveLocals();
+    rebuildTitles();
+    addInputEl.value = "";
+    searchEl.value = "";
+    if (!titre) {
+      showAddError("Titre non détecté : renomme-le au crayon dans la liste.");
+    }
+    selectedCode = code;
+    try { localStorage.setItem(SELECTED_KEY, code); } catch (e) {}
+    renderPlayer();
+    renderList();
+  });
+});
+
+/* Copie des ajouts locaux au format titres.json, à coller dans le chat pour
+   les faire entrer dans la liste commune. Le synopsis local, s'il existe,
+   suit le titre. */
+copyBtn.addEventListener("click", function () {
+  var payload = localTitles
+    .filter(function (t) {
+      return titles.some(function (x) { return x.local && x.code === t.code; });
+    })
+    .map(function (t) {
+      var item = { titre: t.titre, code: t.code };
+      var synopsis = synopsisOverrides[t.code];
+      if (typeof synopsis === "string" && synopsis.trim()) item.synopsis = synopsis.trim();
+      return item;
+    });
+  var text = JSON.stringify(payload, null, 2);
+
+  function done() {
+    copyBtn.textContent = "Copié ✓";
+    setTimeout(function () { copyBtn.textContent = "Copier mes ajouts locaux"; }, 2500);
+  }
+  function fallback() {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(area);
+    if (ok) done();
+    else showAddError("La copie a échoué sur cet appareil.");
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+});
+
 /* Chargement de la liste commune. Sur GitHub Pages, titres.json est à côté
    de la page ; dans l'espace Muse, seuls les fichiers de assets/ sont
    servis, d'où le second essai. Cache-busting léger pour voir les mises à
    jour du repo dès le rechargement, sans attendre l'expiration du cache. */
-function normalizeList(data) {
-  if (!Array.isArray(data)) return null;
-  var seen = {};
-  var result = [];
-  data.forEach(function (item) {
-    if (!item || typeof item.code !== "string") return;
-    var titre = typeof item.titre === "string" ? item.titre
-      : (typeof item.title === "string" ? item.title : "");
-    var code = item.code.trim();
-    if (!code || !titre.trim() || seen[code]) return;
-    seen[code] = true;
-    result.push({
-      titre: titre.trim(),
-      code: code,
-      synopsis: typeof item.synopsis === "string" ? item.synopsis.trim() : ""
-    });
-  });
-  return result.length ? result : null;
-}
-
 function fetchListFrom(url) {
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   var timer = controller ? setTimeout(function () { controller.abort(); }, 5000) : null;
@@ -410,22 +753,42 @@ function fetchListFrom(url) {
   });
 }
 
-function applyTitles(list) {
-  titles = list;
+function applyCommon(list, fromFile) {
+  commonTitles = list;
+  commonLoaded = true;
+  /* Un ajout local entré dans titres.json n'a plus rien à faire sur
+     l'appareil : on le retire du stockage local. Seulement quand la liste
+     vient bien du fichier, pas de la liste de secours. */
+  if (fromFile) {
+    var commonCodes = {};
+    commonTitles.forEach(function (t) { commonCodes[t.code] = true; });
+    var kept = localTitles.filter(function (t) { return !commonCodes[t.code]; });
+    if (kept.length !== localTitles.length) {
+      localTitles = kept;
+      saveLocals();
+    }
+  }
+  rebuildTitles();
   if (!titles.some(function (t) { return t.code === selectedCode; })) {
     selectedCode = titles.length ? titles[0].code : null;
   }
-  renderPlayer();
+  if (renderedCode !== selectedCode) renderPlayer();
   renderList();
 }
 
+/* Les ajouts locaux s'affichent tout de suite, sans attendre titres.json. */
+rebuildTitles();
 renderPlayer();
 renderList();
 fetchListFrom("titres.json").then(function (list) {
-  if (list) return list;
-  return fetchListFrom("assets/titres.json");
-}).then(function (list) {
-  applyTitles(list || normalizeList(FALLBACK));
+  if (list) return { list: list, fromFile: true };
+  return fetchListFrom("assets/titres.json").then(function (assetsList) {
+    return assetsList
+      ? { list: assetsList, fromFile: true }
+      : { list: normalizeList(FALLBACK) || [], fromFile: false };
+  });
+}).then(function (result) {
+  applyCommon(result.list, result.fromFile);
 });
 </script>
 </body>
