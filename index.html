@@ -95,13 +95,16 @@
   .chip:hover{filter:brightness(1.25)}
   .local-note{margin:0 0 0 4px;font-size:.8rem;color:var(--dim)}
 
-  .add-form{display:flex;gap:6px;margin-bottom:10px}
-  .add-form input{
-    flex:1;min-width:0;min-height:40px;padding:8px 12px;border-radius:8px;
+  .add-form{display:flex;gap:6px;margin-bottom:10px;align-items:flex-start}
+  .add-form textarea{
+    flex:1;min-width:0;width:auto;height:40px;min-height:40px;max-height:168px;
+    padding:9px 12px;border-radius:8px;resize:none;overflow-y:auto;line-height:1.4;
     background:var(--surface);color:var(--text);border:1px solid var(--border);
   }
-  .add-error{margin:0 0 10px;font-size:.85rem;color:#f2a58c}
-  .add-error[hidden]{display:none}
+  .add-form textarea:disabled{opacity:.6}
+  .add-status{margin:0 0 10px;font-size:.85rem;color:var(--dim)}
+  .add-status.error{color:#f2a58c}
+  .add-status[hidden]{display:none}
 
   .search{position:relative}
   .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
@@ -201,12 +204,12 @@
 
   <aside>
     <form class="add-form" id="add-form">
-      <input type="text" id="add-input" placeholder="Code Abyss ou lien du lecteur"
-             aria-label="Code Abyss ou lien du lecteur"
-             autocomplete="off" autocapitalize="off" spellcheck="false">
+      <textarea id="add-input" rows="1" placeholder="Codes Abyss ou liens, un par ligne"
+             aria-label="Code Abyss ou lien du lecteur, plusieurs possibles, un par ligne"
+             autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <button type="submit" class="btn-primary" id="add-btn">Ajouter</button>
     </form>
-    <p class="add-error" id="add-error" aria-live="polite" hidden></p>
+    <p class="add-status" id="add-status" aria-live="polite" hidden></p>
 
     <div class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -428,7 +431,7 @@ var searchEl = document.getElementById("search");
 var addFormEl = document.getElementById("add-form");
 var addInputEl = document.getElementById("add-input");
 var addBtnEl = document.getElementById("add-btn");
-var addErrorEl = document.getElementById("add-error");
+var addStatusEl = document.getElementById("add-status");
 
 function selected() {
   return titles.find(function (t) { return t.code === selectedCode; }) || null;
@@ -799,8 +802,11 @@ document.getElementById("synopsis-save").addEventListener("click", function () {
 
 searchEl.addEventListener("input", renderList);
 
-/* Ajout manuel : code seul, lien du lecteur (abyssplayer.com/?v=... ou
-   player.abyssplayer.com/...), ou code d'intégration iframe collé tel quel. */
+/* Ajout manuel, unitaire ou en lot : chaque entrée peut être un code seul,
+   un lien du lecteur (abyssplayer.com/?v=... ou player.abyssplayer.com/...)
+   ou un code d'intégration iframe collé tel quel. En lot, les entrées sont
+   séparées par des retours à la ligne, des espaces, des virgules ou des
+   points-virgules. */
 function extractCode(raw) {
   var s = (raw || "").trim();
   if (!s) return null;
@@ -811,10 +817,54 @@ function extractCode(raw) {
   return null;
 }
 
-function showAddError(message) {
-  addErrorEl.textContent = message || "";
-  addErrorEl.hidden = !message;
+/* Découpe le texte collé en entrées ordonnées {code, raw} ; code vaut null
+   pour une entrée illisible, raw garde le texte d'origine. Les iframes
+   d'intégration sont traitées en bloc, pour que leurs attributs ne soient
+   pas comptés comme des entrées illisibles. */
+function parseEntries(raw) {
+  var entries = [];
+  function addTokens(segment) {
+    segment.split(/[\s,;]+/).forEach(function (token) {
+      if (!token) return;
+      var cleaned = token.replace(/^[<"'(]+/, "").replace(/[>"').!?]+$/, "");
+      if (!cleaned) return;
+      entries.push({ code: extractCode(cleaned), raw: token });
+    });
+  }
+  var text = raw || "";
+  var iframeRe = /<iframe\b[^>]*>(?:\s*<\/iframe>)?/gi;
+  var lastIndex = 0;
+  var match;
+  while ((match = iframeRe.exec(text)) !== null) {
+    addTokens(text.slice(lastIndex, match.index));
+    entries.push({ code: extractCode(match[0]), raw: match[0] });
+    lastIndex = match.index + match[0].length;
+  }
+  addTokens(text.slice(lastIndex));
+  return entries;
 }
+
+var addStatusTimer = null;
+function showAddStatus(message, isError, autoHide) {
+  if (addStatusTimer) { clearTimeout(addStatusTimer); addStatusTimer = null; }
+  addStatusEl.textContent = message || "";
+  addStatusEl.className = "add-status" + (isError ? " error" : "");
+  addStatusEl.hidden = !message;
+  if (message && autoHide) {
+    addStatusTimer = setTimeout(function () {
+      addStatusEl.hidden = true;
+      addStatusEl.textContent = "";
+    }, 8000);
+  }
+}
+
+/* Le champ reste compact pour un seul code et grandit quand on colle
+   plusieurs lignes. */
+function autoGrowAddInput() {
+  addInputEl.style.height = "auto";
+  addInputEl.style.height = Math.min(addInputEl.scrollHeight, 168) + "px";
+}
+addInputEl.addEventListener("input", autoGrowAddInput);
 
 /* Détection du titre : Abyss bloque la lecture directe de sa page lecteur
    depuis un autre site, Microlink la lit à la place de la page. */
@@ -840,43 +890,190 @@ function detectTitle(code) {
     });
 }
 
-addFormEl.addEventListener("submit", function (event) {
-  event.preventDefault();
-  var code = extractCode(addInputEl.value);
-  if (!code) {
-    showAddError("Code illisible : colle le code Abyss, le lien du lecteur ou le code d'intégration.");
+var addingBatch = false;
+
+function plural(count, singular, pluralForm) {
+  return count + " " + (count > 1 ? pluralForm : singular);
+}
+
+function handleAdd() {
+  if (addingBatch) return;
+  var entries = parseEntries(addInputEl.value);
+  if (!entries.length) {
+    showAddStatus("Code illisible : colle le code Abyss, le lien du lecteur ou le code d'intégration.", true);
     return;
   }
-  var existing = titles.find(function (t) { return t.code === code; });
-  if (existing) {
-    showAddError("« " + existing.titre + " » est déjà dans la liste.");
-    select(code);
+  var single = entries.length === 1;
+
+  /* Anti-doublon complet : un code déjà connu, dans le lot, les ajouts
+     locaux ou la liste commune, n'est jamais réajouté. Un titre commun
+     masqué localement est réaffiché au lieu d'être dupliqué. */
+  var knownCodes = {};
+  titles.forEach(function (t) { knownCodes[t.code] = true; });
+  localTitles.forEach(function (t) { knownCodes[t.code] = true; });
+  commonTitles.forEach(function (t) { knownCodes[t.code] = true; });
+
+  var toAdd = [];
+  var illisible = [];
+  var alreadyPresent = 0;
+  var reshown = [];
+  var firstExistingCode = null;
+  entries.forEach(function (entry) {
+    if (!entry.code) { illisible.push(entry.raw); return; }
+    if (knownCodes[entry.code]) {
+      if (hiddenCodes.indexOf(entry.code) !== -1 &&
+          reshown.indexOf(entry.code) === -1) {
+        reshown.push(entry.code);
+      } else {
+        alreadyPresent++;
+      }
+      if (!firstExistingCode) firstExistingCode = entry.code;
+      return;
+    }
+    knownCodes[entry.code] = true;
+    toAdd.push(entry.code);
+  });
+
+  if (reshown.length) {
+    hiddenCodes = hiddenCodes.filter(function (c) { return reshown.indexOf(c) === -1; });
+    saveOverrides();
+    rebuildTitles();
+  }
+
+  function summary(added, undetected, titleDuplicates) {
+    var parts = [];
+    if (added) parts.push(plural(added, "ajouté", "ajoutés"));
+    if (alreadyPresent) parts.push(plural(alreadyPresent, "déjà présent", "déjà présents"));
+    if (reshown.length) {
+      parts.push(plural(reshown.length, "titre masqué réaffiché", "titres masqués réaffichés"));
+    }
+    if (illisible.length) parts.push(plural(illisible.length, "illisible", "illisibles"));
+    if (undetected) parts.push(plural(undetected, "titre non détecté", "titres non détectés"));
+    if (titleDuplicates) {
+      parts.push(plural(titleDuplicates,
+        "titre déjà présent sous un autre code",
+        "titres déjà présents sous un autre code"));
+    }
+    return parts.join(", ") + ".";
+  }
+
+  if (!toAdd.length) {
+    if (single && illisible.length) {
+      showAddStatus("Code illisible : colle le code Abyss, le lien du lecteur ou le code d'intégration.", true);
+    } else if (single && reshown.length) {
+      showAddStatus("Titre masqué réaffiché.", false, true);
+      addInputEl.value = "";
+      autoGrowAddInput();
+      if (firstExistingCode) select(firstExistingCode);
+      renderList();
+    } else if (single) {
+      showAddStatus("Déjà dans la liste.", false, true);
+      if (firstExistingCode) select(firstExistingCode);
+    } else {
+      showAddStatus(summary(0, 0, 0), illisible.length > 0, true);
+      if (firstExistingCode) select(firstExistingCode);
+      renderList();
+    }
     return;
   }
-  showAddError("");
+
+  /* Détection des titres, trois à la fois pour ne pas marteler Microlink,
+     ordre collé préservé quel que soit l'ordre des réponses. */
+  addingBatch = true;
   addBtnEl.disabled = true;
-  addBtnEl.textContent = "Ajout…";
-  detectTitle(code).then(function (titre) {
+  addInputEl.disabled = true;
+  showAddStatus("");
+  var detected = new Array(toAdd.length);
+  var nextIndex = 0;
+  var doneCount = 0;
+  function updateProgress() {
+    addBtnEl.textContent = single
+      ? "Ajout…"
+      : "Ajout " + doneCount + "/" + toAdd.length + "…";
+  }
+  updateProgress();
+  function worker() {
+    if (nextIndex >= toAdd.length) return Promise.resolve();
+    var index = nextIndex++;
+    return detectTitle(toAdd[index]).then(function (titre) {
+      detected[index] = titre;
+      doneCount++;
+      updateProgress();
+      return worker();
+    });
+  }
+  Promise.all([worker(), worker(), worker()]).then(function () {
+    addingBatch = false;
     addBtnEl.disabled = false;
+    addInputEl.disabled = false;
     addBtnEl.textContent = "Ajouter";
-    localTitles.unshift({ titre: titre || code, code: code, synopsis: "" });
+
+    /* Même titre détecté sous un code différent : on ajoute quand même,
+       deux vidéos peuvent porter le même nom, mais on le signale. */
+    var knownTitles = {};
+    titles.forEach(function (t) { knownTitles[t.titre.trim().toLowerCase()] = true; });
+    commonTitles.forEach(function (t) {
+      knownTitles[t.titre.trim().toLowerCase()] = true;
+      var renamed = renameOverrides[t.code];
+      if (typeof renamed === "string" && renamed.trim()) {
+        knownTitles[renamed.trim().toLowerCase()] = true;
+      }
+    });
+    var undetected = 0;
+    var titleDuplicates = 0;
+    var items = toAdd.map(function (code, i) {
+      var titre = detected[i];
+      if (!titre) undetected++;
+      else if (knownTitles[titre.trim().toLowerCase()]) titleDuplicates++;
+      if (titre) knownTitles[titre.trim().toLowerCase()] = true;
+      return { titre: titre || code, code: code, synopsis: "" };
+    });
+
+    /* Le lot entier passe en tête, dans l'ordre collé, ordre personnalisé
+       compris ; ce sont des ajouts locaux comme les autres. */
+    localTitles = items.concat(localTitles);
     saveLocals();
-    /* Un nouvel ajout passe toujours en tête, ordre personnalisé compris. */
     if (customOrder.length) {
-      customOrder = [code].concat(customOrder.filter(function (c) { return c !== code; }));
+      customOrder = toAdd.concat(customOrder.filter(function (c) {
+        return toAdd.indexOf(c) === -1;
+      }));
       saveOverrides();
     }
     rebuildTitles();
-    addInputEl.value = "";
+    /* Les entrées illisibles restent dans le champ, pour correction. */
+    addInputEl.value = illisible.join("\n");
+    autoGrowAddInput();
     searchEl.value = "";
-    if (!titre) {
-      showAddError("Titre non détecté : renomme-le au crayon dans la liste.");
-    }
-    selectedCode = code;
-    try { localStorage.setItem(SELECTED_KEY, code); } catch (e) {}
+    selectedCode = toAdd[0];
+    try { localStorage.setItem(SELECTED_KEY, selectedCode); } catch (e) {}
     renderPlayer();
     renderList();
+    if (single) {
+      if (undetected) {
+        showAddStatus("Titre non détecté : renomme-le au crayon dans la liste.", true);
+      } else if (titleDuplicates) {
+        showAddStatus("Titre déjà présent sous un autre code.", false, true);
+      }
+    } else {
+      showAddStatus(summary(items.length, undetected, titleDuplicates),
+        illisible.length > 0, true);
+    }
   });
+}
+
+addFormEl.addEventListener("submit", function (event) {
+  event.preventDefault();
+  handleAdd();
+});
+
+/* Entrée valide un code seul ; dès qu'il y a plusieurs lignes, Entrée
+   ajoute une ligne et l'ajout se fait au bouton. */
+addInputEl.addEventListener("keydown", function (event) {
+  if (event.key === "Enter" && !event.shiftKey &&
+      addInputEl.value.indexOf("\n") === -1) {
+    event.preventDefault();
+    handleAdd();
+  }
 });
 
 /* Changements locaux à synchroniser : ajouts (format titres.json, synopsis
@@ -955,7 +1152,7 @@ copyBtn.addEventListener("click", function () {
     try { ok = document.execCommand("copy"); } catch (e) {}
     document.body.removeChild(area);
     if (ok) done();
-    else showAddError("La copie a échoué sur cet appareil.");
+    else showAddStatus("La copie a échoué sur cet appareil.", true);
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(done, fallback);
