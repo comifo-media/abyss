@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a1128'/%3E%3Cpath d='M13 10l9 6-9 6z' fill='%23e06a3f'/%3E%3C/svg%3E">
+<title>Lecteur Abyss</title>
+<style>
+  /* Bleu nuit, modèle Abyss validé le 28/12/2026 : pièce bleu nuit profonde,
+     accent orange chaud. Page autonome, un seul fichier, hébergeable telle
+     quelle sur GitHub Pages. La liste est sauvegardée dans le navigateur
+     (localStorage) de l'appareil qui ouvre la page. */
+  :root{
+    --bg:#0a1128; --surface:#101c38; --surface-alt:#16224a;
+    --text:#e8edfb; --dim:#9fb0d4; --border:#26355c;
+    --accent:#e06a3f; --on-accent:#fff; --danger:#f0a49a; --danger-bg:#8c2b1d;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:
+      radial-gradient(900px 420px at 85% -80px, #13204a, transparent 65%),
+      var(--bg);
+    color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.5; min-height:100dvh;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  button,input{font:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:default;opacity:.45}
+  .layout{
+    max-width:1400px;margin:0 auto;padding:16px;
+    display:flex;flex-direction:column;gap:20px;
+  }
+  @media (min-width:1024px){
+    .layout{display:grid;grid-template-columns:360px minmax(0,1fr);align-items:start;gap:24px;padding:24px}
+    main{position:sticky;top:24px}
+  }
+  main{order:1;min-width:0}
+  aside{order:2;min-width:0}
+  @media (min-width:1024px){ main{order:2} aside{order:1} }
+
+  h1{margin:0 0 12px;font-size:1.35rem;line-height:1.3;font-weight:650}
+  @media (min-width:1024px){ h1{font-size:1.6rem} }
+  .player{
+    position:relative;aspect-ratio:16/9;width:100%;background:#000;
+    border-radius:var(--radius);overflow:hidden;
+    box-shadow:0 18px 50px rgba(0,0,0,.45);outline:1px solid var(--border);
+  }
+  .player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+  .player .empty{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    padding:24px;text-align:center;color:var(--dim);background:var(--surface);
+  }
+  .code{margin:8px 0 0;font-size:.8rem;color:var(--dim)}
+  .help{margin:4px 0 0;font-size:.8rem;line-height:1.55;color:var(--dim);max-width:75ch}
+
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
+  .card label{display:block;margin-bottom:8px;font-size:.9rem;font-weight:650}
+  .row{display:flex;gap:8px}
+  input[type="text"],input[type="search"]{
+    min-width:0;flex:1;min-height:40px;padding:8px 12px;border-radius:8px;
+    background:var(--bg);color:var(--text);border:1px solid var(--border);
+  }
+  input::placeholder{color:var(--dim)}
+  input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+  .btn-primary{
+    display:inline-flex;align-items:center;gap:6px;flex-shrink:0;min-height:40px;
+    padding:8px 14px;border:0;border-radius:8px;background:var(--accent);
+    color:var(--on-accent);font-size:.9rem;font-weight:650;
+  }
+  .btn-primary:hover:not(:disabled){filter:brightness(1.08)}
+  .linklike{
+    margin-top:6px;padding:6px 4px;min-height:36px;border:0;background:none;
+    color:var(--dim);font-size:.8rem;text-decoration:underline;text-underline-offset:2px;
+  }
+  .linklike:hover{color:var(--text)}
+  .notice{margin:8px 0 0;font-size:.88rem;line-height:1.45;color:var(--dim)}
+  .notice:empty{display:none}
+  #manual-wrap{margin-top:8px}
+  #manual-wrap[hidden]{display:none}
+  #manual-wrap input{width:100%}
+
+  .search{position:relative;margin-top:16px}
+  .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
+  .search input{width:100%;padding-left:36px;background:var(--surface)}
+  .count{
+    margin:16px 0 8px;font-size:.78rem;font-weight:700;
+    letter-spacing:.06em;text-transform:uppercase;color:var(--dim);
+  }
+  ul.titles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li.title{
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);overflow:hidden;
+  }
+  li.title.selected{background:var(--surface-alt);border-color:var(--accent)}
+  .title-main{display:flex;align-items:center;gap:4px;padding-right:6px}
+  .title-select{
+    display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:52px;
+    padding:10px 12px;border:0;background:none;color:var(--text);text-align:left;
+  }
+  .play-badge{
+    display:flex;align-items:center;justify-content:center;flex-shrink:0;
+    width:32px;height:32px;border-radius:50%;
+    background:var(--surface-alt);color:var(--dim);
+  }
+  li.title.selected .play-badge{background:var(--accent);color:var(--on-accent)}
+  .title-text{min-width:0}
+  .title-name{display:block;font-size:.92rem;font-weight:550;line-height:1.35;overflow-wrap:anywhere}
+  .title-code{display:block;font-size:.78rem;color:var(--dim)}
+  .icon-btn{
+    display:flex;align-items:center;justify-content:center;flex-shrink:0;
+    width:38px;height:38px;border:0;border-radius:8px;background:none;color:var(--dim);
+  }
+  .icon-btn:hover{background:var(--surface-alt);color:var(--text)}
+  .editor{border-top:1px solid var(--border);padding:10px 12px 12px}
+  .editor[hidden]{display:none}
+  .editor-actions{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+  .chip{
+    display:inline-flex;align-items:center;gap:5px;min-height:36px;
+    padding:6px 10px;border:0;border-radius:8px;
+    background:var(--surface-alt);color:var(--text);font-size:.8rem;
+  }
+  .chip:hover:not(:disabled){filter:brightness(1.25)}
+  .chip.danger{color:var(--danger)}
+  .chip.confirm{background:var(--danger-bg);color:#fff;font-weight:650}
+  .empty-list{margin:12px 0 0;font-size:.9rem;color:var(--dim)}
+  .reset{margin-top:18px}
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <main>
+    <h1 id="current-title">Lecteur Abyss</h1>
+    <div class="player" id="player"></div>
+    <p class="code" id="current-code"></p>
+    <p class="help">Le premier clic peut ouvrir un popup publicitaire Abyss : ferme-le et clique à nouveau sur lecture. Si le lecteur reste bloqué sur « The server is not answering », recharge la page et réessaie : c'est le serveur de flux Abyss qui refuse de répondre, pas la page.</p>
+  </main>
+
+  <aside>
+    <form class="card" id="add-form">
+      <label for="abyss-code">Ajouter un titre</label>
+      <div class="row">
+        <input type="text" id="abyss-code" placeholder="Code Abyss ou URL du lecteur" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="btn-primary" id="add-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span id="add-btn-label">Ajouter</span>
+        </button>
+      </div>
+      <div id="manual-wrap" hidden>
+        <input type="text" id="manual-title" placeholder="Titre manuel (optionnel)" aria-label="Titre manuel (optionnel)" autocomplete="off">
+      </div>
+      <button type="button" class="linklike" id="manual-toggle">Donner le titre moi-même</button>
+      <p class="notice" id="notice" role="status"></p>
+    </form>
+
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="search" placeholder="Rechercher dans la liste" aria-label="Rechercher dans la liste" autocomplete="off">
+    </div>
+
+    <p class="count" id="count"></p>
+    <ul class="titles" id="titles"></ul>
+    <p class="empty-list" id="empty-list" hidden></p>
+    <button type="button" class="linklike reset" id="reset" hidden>Restaurer les 12 titres initiaux</button>
+  </aside>
+
+</div>
+
+<script>
+"use strict";
+
+/* Titres initiaux, à plat, sans dossier : les huit premières vidéos du
+   dossier Docs Abyss, puis les quatre épisodes « Bien dans son assiette ». */
+var SEED = [
+  { code: "-kj9Rda8w", title: "Enfants sous influence" },
+  { code: "8YT7-_TLS", title: "La.rafle.oubliee.2023" },
+  { code: "3w-9ZZF7Q", title: "Notre univers quantique" },
+  { code: "fjRys4zxA", title: "Pêche Interdite DOC" },
+  { code: "qlih-igLAS", title: "Opioïdes, business et addiction EP2 DOC" },
+  { code: "1E4esf9df", title: "Opioïdes, business et addiction EP1 DOC" },
+  { code: "Phga5CAjn", title: "Manger nous menera a notre perte DOC" },
+  { code: "__dIdK048", title: "Le rêve de Léonard Les secrets du vol dans la nature DOC" },
+  { code: "ixoXzp7ys", title: "Bien dans son assiette — La preuve par deux S01E01" },
+  { code: "KbCdT9iW7", title: "Bien dans son assiette — La preuve par deux S01E02" },
+  { code: "9n8k0B6iB", title: "Bien dans son assiette — La preuve par deux S01E03" },
+  { code: "hoUZPI5KZ", title: "Bien dans son assiette — La preuve par deux S01E04" }
+];
+
+var TITLES_KEY = "lecteur-abyss:titles:v1";
+var SELECTED_KEY = "lecteur-abyss:selected-code";
+
+function loadTitles() {
+  try {
+    var raw = localStorage.getItem(TITLES_KEY);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(function (t) {
+          return t && typeof t.code === "string" && typeof t.title === "string";
+        });
+      }
+    }
+  } catch (e) { /* stockage indisponible : on repart des titres initiaux */ }
+  return SEED.slice();
+}
+
+function saveTitles() {
+  try { localStorage.setItem(TITLES_KEY, JSON.stringify(titles)); } catch (e) {}
+}
+
+var titles = loadTitles();
+var selectedCode = null;
+try { selectedCode = localStorage.getItem(SELECTED_KEY); } catch (e) {}
+if (!titles.some(function (t) { return t.code === selectedCode; })) {
+  selectedCode = titles.length ? titles[0].code : null;
+}
+var editingCode = null;
+var confirmDeleteCode = null;
+
+var playerEl = document.getElementById("player");
+var currentTitleEl = document.getElementById("current-title");
+var currentCodeEl = document.getElementById("current-code");
+var listEl = document.getElementById("titles");
+var countEl = document.getElementById("count");
+var emptyEl = document.getElementById("empty-list");
+var searchEl = document.getElementById("search");
+var noticeEl = document.getElementById("notice");
+var resetEl = document.getElementById("reset");
+
+function selected() {
+  return titles.find(function (t) { return t.code === selectedCode; }) || null;
+}
+
+function renderPlayer() {
+  var current = selected();
+  playerEl.innerHTML = "";
+  if (!current) {
+    currentTitleEl.textContent = "Lecteur Abyss";
+    currentCodeEl.textContent = "";
+    var empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "Aucun titre pour le moment. Ajoute une vidéo avec son code Abyss.";
+    playerEl.appendChild(empty);
+    document.title = "Lecteur Abyss";
+    return;
+  }
+  currentTitleEl.textContent = current.title;
+  currentCodeEl.textContent = "Code Abyss : " + current.code;
+  document.title = current.title + " — Lecteur Abyss";
+  /* Forme d'URL du modèle validé, sans sandbox (le lecteur Abyss enregistre
+     un service worker pour son flux), referrer masqué. */
+  var iframe = document.createElement("iframe");
+  iframe.src = "https://abyssplayer.com/?v=" + encodeURIComponent(current.code);
+  iframe.title = "Lecteur Abyss — " + current.title;
+  iframe.setAttribute("scrolling", "no");
+  iframe.setAttribute("referrerpolicy", "no-referrer");
+  iframe.setAttribute("allow", "autoplay; fullscreen; encrypted-media; picture-in-picture; accelerometer; gyroscope");
+  iframe.allowFullscreen = true;
+  playerEl.appendChild(iframe);
+}
+
+function svgIcon(path, filled) {
+  return '<svg width="15" height="15" viewBox="0 0 24 24" ' +
+    (filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"') +
+    ' aria-hidden="true">' + path + "</svg>";
+}
+var ICONS = {
+  play: svgIcon('<path d="M8 5.5v13l11-6.5z"/>', true),
+  pencil: svgIcon('<path d="M17 3a2.8 2.8 0 1 1 4 4L8.5 19.5 3 21l1.5-5.5z"/>'),
+  close: svgIcon('<path d="M18 6 6 18M6 6l12 12"/>'),
+  check: svgIcon('<path d="M20 6 9 17l-5-5"/>'),
+  up: svgIcon('<path d="m18 15-6-6-6 6"/>'),
+  down: svgIcon('<path d="m6 9 6 6 6-6"/>'),
+  trash: svgIcon('<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>')
+};
+
+function renderList() {
+  var query = searchEl.value.trim().toLowerCase();
+  var visible = query
+    ? titles.filter(function (t) { return t.title.toLowerCase().indexOf(query) !== -1; })
+    : titles;
+  countEl.textContent = titles.length + (titles.length > 1 ? " titres" : " titre");
+  listEl.innerHTML = "";
+
+  visible.forEach(function (item) {
+    var index = titles.indexOf(item);
+    var li = document.createElement("li");
+    li.className = "title" + (item.code === selectedCode ? " selected" : "");
+
+    var main = document.createElement("div");
+    main.className = "title-main";
+
+    var selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "title-select";
+    if (item.code === selectedCode) selectBtn.setAttribute("aria-current", "true");
+    var badge = document.createElement("span");
+    badge.className = "play-badge";
+    badge.innerHTML = ICONS.play;
+    var text = document.createElement("span");
+    text.className = "title-text";
+    var name = document.createElement("span");
+    name.className = "title-name";
+    name.textContent = item.title;
+    var code = document.createElement("span");
+    code.className = "title-code";
+    code.textContent = item.code;
+    text.appendChild(name);
+    text.appendChild(code);
+    selectBtn.appendChild(badge);
+    selectBtn.appendChild(text);
+    selectBtn.addEventListener("click", function () { select(item.code); });
+
+    var editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "icon-btn";
+    editBtn.setAttribute("aria-label", "Modifier « " + item.title + " »");
+    editBtn.setAttribute("aria-expanded", editingCode === item.code ? "true" : "false");
+    editBtn.innerHTML = editingCode === item.code ? ICONS.close : ICONS.pencil;
+    editBtn.addEventListener("click", function () {
+      editingCode = editingCode === item.code ? null : item.code;
+      confirmDeleteCode = null;
+      renderList();
+      var input = listEl.querySelector(".editor:not([hidden]) input");
+      if (input) { input.focus(); input.select(); }
+    });
+
+    main.appendChild(selectBtn);
+    main.appendChild(editBtn);
+    li.appendChild(main);
+
+    if (editingCode === item.code) {
+      li.appendChild(buildEditor(item, index));
+    }
+    listEl.appendChild(li);
+  });
+
+  if (titles.length === 0) {
+    emptyEl.textContent = "La liste est vide. Colle un code Abyss ci-dessus pour ajouter ta première vidéo.";
+    emptyEl.hidden = false;
+  } else if (visible.length === 0) {
+    emptyEl.textContent = "Aucun titre ne correspond à « " + searchEl.value.trim() + " ».";
+    emptyEl.hidden = false;
+  } else {
+    emptyEl.hidden = true;
+  }
+  resetEl.hidden = titles.length !== 0;
+}
+
+function buildEditor(item, index) {
+  var editor = document.createElement("div");
+  editor.className = "editor";
+
+  var row = document.createElement("div");
+  row.className = "row";
+  var input = document.createElement("input");
+  input.type = "text";
+  input.value = item.title;
+  input.setAttribute("aria-label", "Nouveau titre pour " + item.code);
+  var renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "btn-primary";
+  renameBtn.innerHTML = ICONS.check + " Renommer";
+  function rename() {
+    var value = input.value.trim();
+    if (!value) return;
+    item.title = value;
+    editingCode = null;
+    saveTitles();
+    renderList();
+    if (item.code === selectedCode) renderPlayerTitleOnly();
+  }
+  renameBtn.addEventListener("click", rename);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); rename(); }
+  });
+  row.appendChild(input);
+  row.appendChild(renameBtn);
+  editor.appendChild(row);
+
+  var actions = document.createElement("div");
+  actions.className = "editor-actions";
+
+  var upBtn = document.createElement("button");
+  upBtn.type = "button";
+  upBtn.className = "chip";
+  upBtn.innerHTML = ICONS.up + " Monter";
+  upBtn.disabled = index === 0;
+  upBtn.setAttribute("aria-label", "Monter « " + item.title + " »");
+  upBtn.addEventListener("click", function () { move(index, -1); });
+
+  var downBtn = document.createElement("button");
+  downBtn.type = "button";
+  downBtn.className = "chip";
+  downBtn.innerHTML = ICONS.down + " Descendre";
+  downBtn.disabled = index === titles.length - 1;
+  downBtn.setAttribute("aria-label", "Descendre « " + item.title + " »");
+  downBtn.addEventListener("click", function () { move(index, 1); });
+
+  actions.appendChild(upBtn);
+  actions.appendChild(downBtn);
+
+  if (confirmDeleteCode === item.code) {
+    var confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = "chip confirm";
+    confirmBtn.innerHTML = ICONS.trash + " Confirmer la suppression";
+    confirmBtn.addEventListener("click", function () { remove(item.code); });
+    var cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "chip";
+    cancelBtn.textContent = "Annuler";
+    cancelBtn.addEventListener("click", function () {
+      confirmDeleteCode = null;
+      renderList();
+    });
+    actions.appendChild(confirmBtn);
+    actions.appendChild(cancelBtn);
+  } else {
+    var deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "chip danger";
+    deleteBtn.innerHTML = ICONS.trash + " Supprimer";
+    deleteBtn.setAttribute("aria-label", "Supprimer « " + item.title + " »");
+    deleteBtn.addEventListener("click", function () {
+      confirmDeleteCode = item.code;
+      renderList();
+    });
+    actions.appendChild(deleteBtn);
+  }
+
+  editor.appendChild(actions);
+  return editor;
+}
+
+/* Renommer le titre en cours de lecture sans recharger le lecteur. */
+function renderPlayerTitleOnly() {
+  var current = selected();
+  if (!current) return;
+  currentTitleEl.textContent = current.title;
+  document.title = current.title + " — Lecteur Abyss";
+  var iframe = playerEl.querySelector("iframe");
+  if (iframe) iframe.title = "Lecteur Abyss — " + current.title;
+}
+
+function select(code) {
+  if (code === selectedCode) return;
+  selectedCode = code;
+  try { localStorage.setItem(SELECTED_KEY, code); } catch (e) {}
+  renderPlayer();
+  renderList();
+}
+
+function move(index, delta) {
+  var target = index + delta;
+  if (target < 0 || target >= titles.length) return;
+  var tmp = titles[index];
+  titles[index] = titles[target];
+  titles[target] = tmp;
+  saveTitles();
+  renderList();
+}
+
+function remove(code) {
+  titles = titles.filter(function (t) { return t.code !== code; });
+  editingCode = null;
+  confirmDeleteCode = null;
+  saveTitles();
+  if (selectedCode === code) {
+    selectedCode = titles.length ? titles[0].code : null;
+    try {
+      if (selectedCode) localStorage.setItem(SELECTED_KEY, selectedCode);
+      else localStorage.removeItem(SELECTED_KEY);
+    } catch (e) {}
+    renderPlayer();
+  }
+  renderList();
+}
+
+/* Accepte un code seul, une URL player.abyssplayer.com/<code>, une URL
+   abyssplayer.com/?v=<code>, ou un code d'intégration collé en entier. */
+function extractCode(input) {
+  var trimmed = input.trim();
+  var query = trimmed.match(/[?&]v=([A-Za-z0-9_-]+)/);
+  if (query) return query[1];
+  var path = trimmed.match(/player\.abyssplayer\.com\/([A-Za-z0-9_-]+)/);
+  if (path) return path[1];
+  return /^[A-Za-z0-9_-]{4,32}$/.test(trimmed) ? trimmed : null;
+}
+
+/* Détection du titre depuis la page publique du lecteur, quand le navigateur
+   l'autorise. Abyss ne renvoie pas d'en-tête CORS, donc la lecture échoue le
+   plus souvent : dans ce cas on garde le code comme titre provisoire. */
+function detectTitle(code) {
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); }, 6000) : null;
+  return fetch("https://abyssplayer.com/?v=" + encodeURIComponent(code), {
+    signal: controller ? controller.signal : undefined,
+    referrerPolicy: "no-referrer"
+  }).then(function (res) {
+    if (!res.ok) return null;
+    return res.text();
+  }).then(function (html) {
+    if (timer) clearTimeout(timer);
+    if (!html) return null;
+    var match = html.match(/<title>([^<]*)<\/title>/i);
+    var raw = match ? match[1].trim() : "";
+    if (!raw || /^video not found$/i.test(raw)) return null;
+    var title = raw.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts)$/i, "").replace(/\s+/g, " ").trim();
+    return title || null;
+  }).catch(function () {
+    if (timer) clearTimeout(timer);
+    return null;
+  });
+}
+
+var addForm = document.getElementById("add-form");
+var codeInput = document.getElementById("abyss-code");
+var manualWrap = document.getElementById("manual-wrap");
+var manualInput = document.getElementById("manual-title");
+var manualToggle = document.getElementById("manual-toggle");
+var addBtn = document.getElementById("add-btn");
+var addBtnLabel = document.getElementById("add-btn-label");
+
+manualToggle.addEventListener("click", function () {
+  manualWrap.hidden = !manualWrap.hidden;
+  manualToggle.textContent = manualWrap.hidden ? "Donner le titre moi-même" : "Masquer le titre manuel";
+  if (!manualWrap.hidden) manualInput.focus();
+});
+
+addForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  var code = extractCode(codeInput.value);
+  if (!codeInput.value.trim()) {
+    noticeEl.textContent = "Colle d'abord un code Abyss ou l'URL du lecteur.";
+    return;
+  }
+  if (!code) {
+    noticeEl.textContent = "Code illisible : colle le code Abyss ou l'URL du lecteur (player.abyssplayer.com/… ou abyssplayer.com/?v=…).";
+    return;
+  }
+  var duplicate = titles.find(function (t) { return t.code === code; });
+  if (duplicate) {
+    select(duplicate.code);
+    noticeEl.textContent = "Déjà dans la liste : « " + duplicate.title + " ».";
+    return;
+  }
+  var manual = manualInput.value.trim();
+  function finish(title, detected) {
+    titles.push({ code: code, title: title });
+    saveTitles();
+    codeInput.value = "";
+    manualInput.value = "";
+    manualWrap.hidden = true;
+    manualToggle.textContent = "Donner le titre moi-même";
+    searchEl.value = "";
+    select(code);
+    renderList();
+    noticeEl.textContent = detected
+      ? "Ajouté : « " + title + " » (titre détecté)."
+      : manual
+        ? "Ajouté : « " + title + " »."
+        : "Ajouté avec le code comme titre provisoire : le titre n'a pas pu être détecté depuis le lecteur, renomme-le avec le crayon si besoin.";
+  }
+  if (manual) { finish(manual, false); return; }
+  addBtn.disabled = true;
+  addBtnLabel.textContent = "Détection…";
+  detectTitle(code).then(function (detectedTitle) {
+    addBtn.disabled = false;
+    addBtnLabel.textContent = "Ajouter";
+    finish(detectedTitle || code, !!detectedTitle);
+  });
+});
+
+searchEl.addEventListener("input", renderList);
+
+resetEl.addEventListener("click", function () {
+  titles = SEED.slice();
+  saveTitles();
+  selectedCode = titles[0].code;
+  try { localStorage.setItem(SELECTED_KEY, selectedCode); } catch (e) {}
+  renderPlayer();
+  renderList();
+  noticeEl.textContent = "Les 12 titres initiaux sont restaurés.";
+});
+
+renderPlayer();
+renderList();
+</script>
+</body>
+</html>
