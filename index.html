@@ -12,8 +12,11 @@
      cette page dans le repo GitHub : PC et téléphone lisent le même fichier.
      Les titres ajoutés manuellement vivent dans le navigateur de l'appareil,
      en tête de liste, marqués « local », jusqu'à leur entrée dans
-     titres.json. Si titres.json est absent ou illisible, la liste de secours
-     embarquée ci-dessous prend le relais. */
+     titres.json. Renommer, monter, descendre, supprimer/masquer : tout est
+     possible sur chaque ligne, les changements sur la liste commune étant
+     des surcharges locales persistées sur l'appareil. Si titres.json est
+     absent ou illisible, la liste de secours embarquée ci-dessous prend le
+     relais. */
   :root{
     --bg:#0a1128; --surface:#101c38; --surface-alt:#16224a;
     --text:#e8edfb; --dim:#9fb0d4; --border:#26355c;
@@ -109,9 +112,10 @@
   input::placeholder{color:var(--dim)}
   input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
   .count-row{
-    display:flex;align-items:baseline;justify-content:space-between;gap:10px;
-    margin:16px 0 8px;
+    display:flex;align-items:baseline;justify-content:space-between;gap:6px 10px;
+    flex-wrap:wrap;margin:16px 0 8px;
   }
+  .count-actions{display:flex;gap:14px;flex-wrap:wrap}
   .count{
     margin:0;font-size:.78rem;font-weight:700;
     letter-spacing:.06em;text-transform:uppercase;color:var(--dim);
@@ -147,12 +151,22 @@
     font-size:.68rem;font-weight:600;color:var(--dim);white-space:nowrap;
   }
   .title-code{display:block;font-size:.78rem;color:var(--dim)}
-  .title-actions{display:flex;align-items:center;gap:2px;padding-right:6px}
+  .title-actions{display:flex;align-items:center;gap:0;padding-right:4px;flex-shrink:0}
   .icon-btn{
     display:flex;align-items:center;justify-content:center;
-    width:36px;height:36px;border:0;border-radius:8px;background:none;color:var(--dim);
+    width:32px;height:36px;border:0;border-radius:8px;background:none;color:var(--dim);
   }
   .icon-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
+  .icon-btn:disabled{opacity:.25;cursor:default}
+  .icon-btn:disabled:hover{color:var(--dim);background:none}
+  /* Options discrètes : au survol ou au focus sur desktop, toujours
+     visibles sur tactile et sur la ligne sélectionnée. */
+  @media (hover:hover){
+    .title-actions{opacity:0;transition:opacity .15s ease}
+    li.title:hover .title-actions,
+    li.title:focus-within .title-actions,
+    li.title.selected .title-actions{opacity:1}
+  }
   .title-editor{flex:1;min-width:0;padding:10px 12px}
   .title-editor p{margin:0 0 8px;font-size:.9rem;overflow-wrap:anywhere}
   .title-editor input{
@@ -201,7 +215,10 @@
 
     <div class="count-row">
       <p class="count" id="count"></p>
-      <button type="button" class="copy-btn" id="copy-locals" hidden>Copier mes ajouts locaux</button>
+      <span class="count-actions">
+        <button type="button" class="copy-btn" id="unhide" hidden></button>
+        <button type="button" class="copy-btn" id="copy-locals" hidden>Copier mes ajouts locaux</button>
+      </span>
     </div>
     <ul class="titles" id="titles"></ul>
     <p class="empty-list" id="empty-list" hidden></p>
@@ -237,6 +254,9 @@ var FALLBACK = [
 var SELECTED_KEY = "lecteur-abyss:selected-code";
 var SYNOPSIS_KEY = "lecteur-abyss:synopsis:v1";
 var LOCAL_KEY = "lecteur-abyss:ajouts-locaux:v1";
+var RENAME_KEY = "lecteur-abyss:renommages:v1";
+var ORDER_KEY = "lecteur-abyss:ordre:v1";
+var HIDDEN_KEY = "lecteur-abyss:masques:v1";
 
 /* Trois couches : la liste commune (titres.json), les ajouts manuels gardés
    sur l'appareil, et la fusion affichée (locaux en tête, puis commune). */
@@ -297,19 +317,97 @@ function saveLocals() {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify(localTitles)); } catch (e) {}
 }
 
-/* Fusion : ajouts locaux en tête (dernier ajouté en premier), puis liste
-   commune, sans doublon de code. */
-function rebuildTitles() {
+/* Surcharges locales sur la liste commune, que la page ne peut pas écrire
+   dans le repo : renommages {code: titre}, ordre personnalisé [codes],
+   titres masqués [codes]. Persistées sur l'appareil, appliquées à
+   l'affichage, et reprises dans la copie des changements locaux pour être
+   appliquées ensuite à titres.json. */
+var renameOverrides = {};
+var customOrder = [];
+var hiddenCodes = [];
+try {
+  var rawRenames = localStorage.getItem(RENAME_KEY);
+  if (rawRenames) {
+    var parsedRenames = JSON.parse(rawRenames);
+    if (parsedRenames && typeof parsedRenames === "object" && !Array.isArray(parsedRenames)) {
+      renameOverrides = parsedRenames;
+    }
+  }
+  var rawOrder = localStorage.getItem(ORDER_KEY);
+  if (rawOrder) {
+    var parsedOrder = JSON.parse(rawOrder);
+    if (Array.isArray(parsedOrder)) {
+      customOrder = parsedOrder.filter(function (c) { return typeof c === "string"; });
+    }
+  }
+  var rawHidden = localStorage.getItem(HIDDEN_KEY);
+  if (rawHidden) {
+    var parsedHidden = JSON.parse(rawHidden);
+    if (Array.isArray(parsedHidden)) {
+      hiddenCodes = parsedHidden.filter(function (c) { return typeof c === "string"; });
+    }
+  }
+} catch (e) {}
+
+function saveOverrides() {
+  try {
+    localStorage.setItem(RENAME_KEY, JSON.stringify(renameOverrides));
+    localStorage.setItem(ORDER_KEY, JSON.stringify(customOrder));
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenCodes));
+  } catch (e) {}
+}
+
+/* Fusion de base : ajouts locaux en tête (dernier ajouté en premier), puis
+   liste commune sans doublon de code, renommages locaux appliqués, titres
+   masqués retirés. */
+function baseTitles() {
   var commonCodes = {};
   commonTitles.forEach(function (t) { commonCodes[t.code] = true; });
-  titles = localTitles
+  return localTitles
     .filter(function (t) { return !commonCodes[t.code]; })
     .map(function (t) {
-      return { titre: t.titre, code: t.code, synopsis: t.synopsis || "", local: true };
+      return { titre: t.titre, titreOriginal: t.titre, code: t.code,
+               synopsis: t.synopsis || "", local: true };
     })
-    .concat(commonTitles.map(function (t) {
-      return { titre: t.titre, code: t.code, synopsis: t.synopsis || "", local: false };
-    }));
+    .concat(commonTitles
+      .filter(function (t) { return hiddenCodes.indexOf(t.code) === -1; })
+      .map(function (t) {
+        var renamed = renameOverrides[t.code];
+        return {
+          titre: typeof renamed === "string" && renamed.trim() ? renamed : t.titre,
+          titreOriginal: t.titre, code: t.code,
+          synopsis: t.synopsis || "", local: false
+        };
+      }));
+}
+
+/* Ordre personnalisé : les codes connus gardent leur position choisie. Un
+   titre nouveau dans titres.json, absent de l'ordre local, s'insère selon
+   l'ordre du fichier, juste après le voisin qui le précède dans la fusion
+   de base (en tête s'il n'en a pas), sans casser l'ordre existant. */
+function applyCustomOrder(base) {
+  if (!customOrder.length) return base;
+  var position = {};
+  customOrder.forEach(function (code, i) { position[code] = i; });
+  var result = base
+    .filter(function (t) { return t.code in position; })
+    .sort(function (a, b) { return position[a.code] - position[b.code]; });
+  var frontInsert = 0;
+  base.forEach(function (item, baseIndex) {
+    if (item.code in position) return;
+    var insertAt = -1;
+    for (var i = baseIndex - 1; i >= 0; i--) {
+      var idx = result.findIndex(function (t) { return t.code === base[i].code; });
+      if (idx !== -1) { insertAt = idx + 1; break; }
+    }
+    if (insertAt === -1) insertAt = frontInsert++;
+    result.splice(insertAt, 0, item);
+  });
+  return result;
+}
+
+function rebuildTitles() {
+  titles = applyCustomOrder(baseTitles());
 }
 
 var playerEl = document.getElementById("player");
@@ -323,6 +421,8 @@ var synopsisInputEl = document.getElementById("synopsis-input");
 var listEl = document.getElementById("titles");
 var countEl = document.getElementById("count");
 var copyBtn = document.getElementById("copy-locals");
+var unhideBtn = document.getElementById("unhide");
+var copyLabel = "Copier mes ajouts locaux";
 var emptyEl = document.getElementById("empty-list");
 var searchEl = document.getElementById("search");
 var addFormEl = document.getElementById("add-form");
@@ -392,6 +492,8 @@ function renderSynopsis() {
 var PLAY_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 var PENCIL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 var TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+var UP_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>';
+var DOWN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>';
 
 function renderList() {
   var query = searchEl.value.trim().toLowerCase();
@@ -403,16 +505,27 @@ function renderList() {
     ? titles.length + (titles.length > 1 ? " titres" : " titre") +
       (localCount ? " · " + localCount + (localCount > 1 ? " locaux" : " local") : "")
     : "";
-  copyBtn.hidden = localCount === 0;
+  var changes = buildLocalChanges();
+  copyBtn.hidden = !changes.hasAnything;
+  copyLabel = changes.hasOverrides
+    ? "Copier mes changements locaux" : "Copier mes ajouts locaux";
+  if (copyBtn.textContent !== "Copié ✓") copyBtn.textContent = copyLabel;
+  var hiddenCount = hiddenCodes.filter(function (code) {
+    return commonTitles.some(function (t) { return t.code === code; });
+  }).length;
+  unhideBtn.hidden = hiddenCount === 0;
+  unhideBtn.textContent = hiddenCount > 1
+    ? "Réafficher " + hiddenCount + " titres masqués"
+    : "Réafficher le titre masqué";
   listEl.innerHTML = "";
 
-  visible.forEach(function (item) {
+  visible.forEach(function (item, visibleIndex) {
     var li = document.createElement("li");
     li.className = "title" + (item.code === selectedCode ? " selected" : "");
 
-    if (item.local && item.code === editingCode) {
+    if (item.code === editingCode) {
       li.appendChild(buildRenameEditor(item));
-    } else if (item.local && item.code === confirmingCode) {
+    } else if (item.code === confirmingCode) {
       li.appendChild(buildDeleteConfirm(item));
     } else {
       var selectBtn = document.createElement("button");
@@ -444,35 +557,46 @@ function renderList() {
       selectBtn.addEventListener("click", function () { select(item.code); });
       li.appendChild(selectBtn);
 
-      if (item.local) {
-        var actions = document.createElement("span");
-        actions.className = "title-actions";
-        var renameBtn = document.createElement("button");
-        renameBtn.type = "button";
-        renameBtn.className = "icon-btn";
-        renameBtn.innerHTML = PENCIL_ICON;
-        renameBtn.setAttribute("aria-label", "Renommer « " + item.titre + " »");
-        renameBtn.addEventListener("click", function () {
+      var actions = document.createElement("span");
+      actions.className = "title-actions";
+      function optionBtn(icon, label, action, disabled, onClick) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "icon-btn";
+        btn.innerHTML = icon;
+        btn.setAttribute("aria-label", label);
+        btn.title = label;
+        btn.dataset.action = action;
+        btn.dataset.code = item.code;
+        btn.disabled = !!disabled;
+        btn.addEventListener("click", onClick);
+        return btn;
+      }
+      actions.appendChild(optionBtn(UP_ICON,
+        "Monter « " + item.titre + " »", "up", visibleIndex === 0,
+        function () { moveTitle(item.code, -1); }));
+      actions.appendChild(optionBtn(DOWN_ICON,
+        "Descendre « " + item.titre + " »", "down",
+        visibleIndex === visible.length - 1,
+        function () { moveTitle(item.code, 1); }));
+      actions.appendChild(optionBtn(PENCIL_ICON,
+        "Renommer « " + item.titre + " »", "rename", false,
+        function () {
           editingCode = item.code;
           confirmingCode = null;
           renderList();
           var input = listEl.querySelector(".title-editor input");
           if (input) { input.focus(); input.select(); }
-        });
-        var deleteBtn = document.createElement("button");
-        deleteBtn.type = "button";
-        deleteBtn.className = "icon-btn";
-        deleteBtn.innerHTML = TRASH_ICON;
-        deleteBtn.setAttribute("aria-label", "Supprimer « " + item.titre + " »");
-        deleteBtn.addEventListener("click", function () {
+        }));
+      actions.appendChild(optionBtn(TRASH_ICON,
+        (item.local ? "Supprimer « " : "Masquer « ") + item.titre + " »",
+        "delete", false,
+        function () {
           confirmingCode = item.code;
           editingCode = null;
           renderList();
-        });
-        actions.appendChild(renameBtn);
-        actions.appendChild(deleteBtn);
-        li.appendChild(actions);
-      }
+        }));
+      li.appendChild(actions);
     }
     listEl.appendChild(li);
   });
@@ -511,10 +635,18 @@ function buildRenameEditor(item) {
     var value = input.value.trim();
     editingCode = null;
     if (value) {
-      localTitles.forEach(function (t) {
-        if (t.code === item.code) t.titre = value;
-      });
-      saveLocals();
+      if (item.local) {
+        localTitles.forEach(function (t) {
+          if (t.code === item.code) t.titre = value;
+        });
+        saveLocals();
+      } else if (value === item.titreOriginal) {
+        delete renameOverrides[item.code];
+        saveOverrides();
+      } else {
+        renameOverrides[item.code] = value;
+        saveOverrides();
+      }
       rebuildTitles();
       if (selectedCode === item.code) {
         currentTitleEl.textContent = value;
@@ -539,13 +671,15 @@ function buildDeleteConfirm(item) {
   var box = document.createElement("div");
   box.className = "title-editor";
   var question = document.createElement("p");
-  question.textContent = "Supprimer « " + item.titre + " » de cet appareil ?";
+  question.textContent = item.local
+    ? "Supprimer « " + item.titre + " » de cet appareil ?"
+    : "Masquer « " + item.titre + " » sur cet appareil ?";
   var actions = document.createElement("div");
   actions.className = "editor-actions";
   var deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
   deleteBtn.className = "btn-primary";
-  deleteBtn.textContent = "Supprimer";
+  deleteBtn.textContent = item.local ? "Supprimer" : "Masquer";
   var cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "chip";
@@ -557,11 +691,23 @@ function buildDeleteConfirm(item) {
 
   deleteBtn.addEventListener("click", function () {
     confirmingCode = null;
-    localTitles = localTitles.filter(function (t) { return t.code !== item.code; });
-    saveLocals();
+    /* Le titre qui prend sa place devient la sélection si c'était lui. */
+    var index = titles.findIndex(function (t) { return t.code === item.code; });
+    var neighbour = titles[index + 1] || titles[index - 1] || null;
+    if (item.local) {
+      localTitles = localTitles.filter(function (t) { return t.code !== item.code; });
+      saveLocals();
+      customOrder = customOrder.filter(function (c) { return c !== item.code; });
+      saveOverrides();
+    } else {
+      if (hiddenCodes.indexOf(item.code) === -1) hiddenCodes.push(item.code);
+      saveOverrides();
+    }
     rebuildTitles();
     if (selectedCode === item.code) {
-      selectedCode = titles.length ? titles[0].code : null;
+      selectedCode = neighbour && titles.some(function (t) { return t.code === neighbour.code; })
+        ? neighbour.code
+        : (titles.length ? titles[0].code : null);
       try {
         if (selectedCode) localStorage.setItem(SELECTED_KEY, selectedCode);
         else localStorage.removeItem(SELECTED_KEY);
@@ -576,6 +722,43 @@ function buildDeleteConfirm(item) {
   });
   return box;
 }
+
+/* Monter/descendre dans la liste affichée fusionnée : l'échange se fait
+   avec le voisin visible (recherche comprise), et l'ordre complet affiché
+   devient l'ordre personnalisé persisté sur l'appareil. */
+function moveTitle(code, direction) {
+  var query = searchEl.value.trim().toLowerCase();
+  var visible = query
+    ? titles.filter(function (t) { return t.titre.toLowerCase().indexOf(query) !== -1; })
+    : titles;
+  var visibleIndex = visible.findIndex(function (t) { return t.code === code; });
+  var neighbour = visible[visibleIndex + direction];
+  if (visibleIndex === -1 || !neighbour) return;
+  var order = titles.map(function (t) { return t.code; });
+  order.splice(order.indexOf(code), 1);
+  var neighbourIndex = order.indexOf(neighbour.code);
+  order.splice(direction < 0 ? neighbourIndex : neighbourIndex + 1, 0, code);
+  customOrder = order;
+  saveOverrides();
+  rebuildTitles();
+  renderList();
+  var action = direction < 0 ? "up" : "down";
+  var buttons = listEl.querySelectorAll(".icon-btn");
+  for (var i = 0; i < buttons.length; i++) {
+    if (buttons[i].dataset.code === code && buttons[i].dataset.action === action &&
+        !buttons[i].disabled) {
+      buttons[i].focus();
+      break;
+    }
+  }
+}
+
+unhideBtn.addEventListener("click", function () {
+  hiddenCodes = [];
+  saveOverrides();
+  rebuildTitles();
+  renderList();
+});
 
 function select(code) {
   if (code === selectedCode) return;
@@ -678,6 +861,11 @@ addFormEl.addEventListener("submit", function (event) {
     addBtnEl.textContent = "Ajouter";
     localTitles.unshift({ titre: titre || code, code: code, synopsis: "" });
     saveLocals();
+    /* Un nouvel ajout passe toujours en tête, ordre personnalisé compris. */
+    if (customOrder.length) {
+      customOrder = [code].concat(customOrder.filter(function (c) { return c !== code; }));
+      saveOverrides();
+    }
     rebuildTitles();
     addInputEl.value = "";
     searchEl.value = "";
@@ -691,11 +879,12 @@ addFormEl.addEventListener("submit", function (event) {
   });
 });
 
-/* Copie des ajouts locaux au format titres.json, à coller dans le chat pour
-   les faire entrer dans la liste commune. Le synopsis local, s'il existe,
-   suit le titre. */
-copyBtn.addEventListener("click", function () {
-  var payload = localTitles
+/* Changements locaux à synchroniser : ajouts (format titres.json, synopsis
+   local compris) et, quand il y en a, surcharges sur la liste commune —
+   renommages, ordre affiché, titres masqués, synopsis modifiés. Sans
+   surcharge, la copie reste le simple tableau d'ajouts. */
+function buildLocalChanges() {
+  var ajouts = localTitles
     .filter(function (t) {
       return titles.some(function (x) { return x.local && x.code === t.code; });
     })
@@ -705,11 +894,55 @@ copyBtn.addEventListener("click", function () {
       if (typeof synopsis === "string" && synopsis.trim()) item.synopsis = synopsis.trim();
       return item;
     });
+  var renommages = {};
+  var synopsis = {};
+  commonTitles.forEach(function (t) {
+    var renamed = renameOverrides[t.code];
+    if (typeof renamed === "string" && renamed.trim() && renamed !== t.titre) {
+      renommages[t.code] = renamed;
+    }
+    var syn = synopsisOverrides[t.code];
+    if (typeof syn === "string" && syn.trim() && syn.trim() !== (t.synopsis || "")) {
+      synopsis[t.code] = syn.trim();
+    }
+  });
+  var masques = hiddenCodes.filter(function (code) {
+    return commonTitles.some(function (t) { return t.code === code; });
+  });
+  var ordre = null;
+  if (customOrder.length) {
+    var displayed = titles.map(function (t) { return t.code; });
+    var byDefault = baseTitles().map(function (t) { return t.code; });
+    if (displayed.join("\n") !== byDefault.join("\n")) ordre = displayed;
+  }
+  var hasOverrides = Object.keys(renommages).length > 0 ||
+    Object.keys(synopsis).length > 0 || masques.length > 0 || !!ordre;
+  return {
+    ajouts: ajouts, renommages: renommages, ordre: ordre,
+    masques: masques, synopsis: synopsis,
+    hasOverrides: hasOverrides,
+    hasAnything: ajouts.length > 0 || hasOverrides
+  };
+}
+
+copyBtn.addEventListener("click", function () {
+  var changes = buildLocalChanges();
+  var payload;
+  if (!changes.hasOverrides) {
+    payload = changes.ajouts;
+  } else {
+    payload = {};
+    if (changes.ajouts.length) payload.ajouts = changes.ajouts;
+    if (Object.keys(changes.renommages).length) payload.renommages = changes.renommages;
+    if (changes.ordre) payload.ordre = changes.ordre;
+    if (changes.masques.length) payload.masques = changes.masques;
+    if (Object.keys(changes.synopsis).length) payload.synopsis = changes.synopsis;
+  }
   var text = JSON.stringify(payload, null, 2);
 
   function done() {
     copyBtn.textContent = "Copié ✓";
-    setTimeout(function () { copyBtn.textContent = "Copier mes ajouts locaux"; }, 2500);
+    setTimeout(function () { copyBtn.textContent = copyLabel; }, 2500);
   }
   function fallback() {
     var area = document.createElement("textarea");
@@ -767,6 +1000,32 @@ function applyCommon(list, fromFile) {
       localTitles = kept;
       saveLocals();
     }
+    /* Surcharges déjà appliquées au fichier ou devenues sans objet : on les
+       retire pour qu'elles ne ressortent plus dans la copie. */
+    var overridesChanged = false;
+    commonTitles.forEach(function (t) {
+      if (renameOverrides[t.code] === t.titre) {
+        delete renameOverrides[t.code];
+        overridesChanged = true;
+      }
+      if (typeof synopsisOverrides[t.code] === "string" &&
+          synopsisOverrides[t.code].trim() === (t.synopsis || "")) {
+        delete synopsisOverrides[t.code];
+        saveSynopsisOverrides();
+      }
+    });
+    Object.keys(renameOverrides).forEach(function (code) {
+      if (!commonCodes[code]) {
+        delete renameOverrides[code];
+        overridesChanged = true;
+      }
+    });
+    var keptHidden = hiddenCodes.filter(function (code) { return commonCodes[code]; });
+    if (keptHidden.length !== hiddenCodes.length) {
+      hiddenCodes = keptHidden;
+      overridesChanged = true;
+    }
+    if (overridesChanged) saveOverrides();
   }
   rebuildTitles();
   if (!titles.some(function (t) { return t.code === selectedCode; })) {
