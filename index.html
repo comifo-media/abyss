@@ -78,10 +78,6 @@
   .linklike:hover{color:var(--text)}
   .notice{margin:8px 0 0;font-size:.88rem;line-height:1.45;color:var(--dim)}
   .notice:empty{display:none}
-  .privacy{margin:2px 0 0;font-size:.78rem;line-height:1.45;color:var(--dim)}
-  #manual-wrap{margin-top:8px}
-  #manual-wrap[hidden]{display:none}
-  #manual-wrap input{width:100%}
 
   .search{position:relative;margin-top:16px}
   .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim);pointer-events:none}
@@ -149,11 +145,6 @@
           <span id="add-btn-label">Ajouter</span>
         </button>
       </div>
-      <div id="manual-wrap" hidden>
-        <input type="text" id="manual-title" placeholder="Titre manuel (optionnel)" aria-label="Titre manuel (optionnel)" autocomplete="off">
-      </div>
-      <button type="button" class="linklike" id="manual-toggle">Donner le titre moi-même</button>
-      <p class="privacy">Sans titre manuel, le code est envoyé au service de métadonnées Microlink pour détecter le titre : Abyss bloque la lecture directe depuis GitHub Pages.</p>
       <p class="notice" id="notice" role="status"></p>
     </form>
 
@@ -560,17 +551,8 @@ function detectTitle(code) {
 
 var addForm = document.getElementById("add-form");
 var codeInput = document.getElementById("abyss-code");
-var manualWrap = document.getElementById("manual-wrap");
-var manualInput = document.getElementById("manual-title");
-var manualToggle = document.getElementById("manual-toggle");
 var addBtn = document.getElementById("add-btn");
 var addBtnLabel = document.getElementById("add-btn-label");
-
-manualToggle.addEventListener("click", function () {
-  manualWrap.hidden = !manualWrap.hidden;
-  manualToggle.textContent = manualWrap.hidden ? "Donner le titre moi-même" : "Masquer le titre manuel";
-  if (!manualWrap.hidden) manualInput.focus();
-});
 
 addForm.addEventListener("submit", function (event) {
   event.preventDefault();
@@ -589,25 +571,18 @@ addForm.addEventListener("submit", function (event) {
     noticeEl.textContent = "Déjà dans la liste : « " + duplicate.title + " ».";
     return;
   }
-  var manual = manualInput.value.trim();
   function finish(title, detected) {
     /* Le dernier ajouté va en haut de la liste. */
     titles.unshift({ code: code, title: title });
     saveTitles();
     codeInput.value = "";
-    manualInput.value = "";
-    manualWrap.hidden = true;
-    manualToggle.textContent = "Donner le titre moi-même";
     searchEl.value = "";
     select(code);
     renderList();
     noticeEl.textContent = detected
-      ? "Ajouté en haut de la liste : « " + title + " » (titre détecté)."
-      : manual
-        ? "Ajouté en haut de la liste : « " + title + " »."
-        : "Ajouté en haut de la liste avec le code comme titre provisoire : le titre n'a pas pu être détecté, renomme-le avec le crayon si besoin.";
+      ? ""
+      : "Titre non détecté : le code sert de titre provisoire, renomme-le avec le crayon si besoin.";
   }
-  if (manual) { finish(manual, false); return; }
   addBtn.disabled = true;
   addBtnLabel.textContent = "Détection…";
   detectTitle(code).then(function (detectedTitle) {
