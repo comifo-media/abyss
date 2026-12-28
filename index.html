@@ -14,7 +14,10 @@
      en tête de liste, marqués « local », jusqu'à leur entrée dans
      titres.json. Renommer, monter, descendre, supprimer/masquer : tout est
      possible sur chaque ligne, les changements sur la liste commune étant
-     des surcharges locales persistées sur l'appareil. Si titres.json est
+     des surcharges locales persistées sur l'appareil. Trois sections,
+     DOCS, SÉRIE DOCS et FILMS : chaque titre porte la sienne, l'onglet
+     actif est mémorisé sur l'appareil, la recherche couvre les trois
+     sections. Si titres.json est
      absent ou illisible, la liste de secours embarquée ci-dessous prend le
      relais. */
   :root{
@@ -33,7 +36,7 @@
     line-height:1.5; min-height:100dvh;
     padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
   }
-  button,input,textarea{font:inherit}
+  button,input,textarea,select{font:inherit}
   button{cursor:pointer}
   .layout{
     max-width:1400px;margin:0 auto;padding:16px;
@@ -95,7 +98,30 @@
   .chip:hover{filter:brightness(1.25)}
   .local-note{margin:0 0 0 4px;font-size:.8rem;color:var(--dim)}
 
+  .tabs{display:flex;gap:6px;margin-bottom:12px}
+  .tab{
+    flex:1;min-width:0;min-height:42px;padding:8px 4px;
+    display:flex;align-items:center;justify-content:center;gap:6px;
+    border:1px solid var(--border);border-radius:8px;background:var(--surface);
+    color:var(--dim);font-size:.8rem;font-weight:700;letter-spacing:.04em;
+    white-space:nowrap;
+  }
+  .tab[data-section="serie-docs"]{flex:1.4}
+  .tab:hover{color:var(--text)}
+  .tab[aria-selected="true"]{
+    background:var(--surface-alt);color:var(--text);border-color:var(--accent);
+  }
+  .tab-count{font-size:.76rem;font-weight:600;color:var(--dim)}
+  .tab[aria-selected="true"] .tab-count{color:var(--accent)}
+
   .add-form{display:flex;gap:6px;margin-bottom:10px;align-items:flex-start}
+  .add-form select{
+    flex-shrink:1;min-width:0;max-width:124px;min-height:40px;padding:8px 4px;
+    border-radius:8px;background:var(--surface);color:var(--text);
+    border:1px solid var(--border);font-size:.85rem;
+  }
+  .add-form select:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+  .add-form select:disabled{opacity:.6}
   .add-form textarea{
     flex:1;min-width:0;width:auto;height:40px;min-height:40px;max-height:168px;
     padding:9px 12px;border-radius:8px;resize:none;overflow-y:auto;line-height:1.4;
@@ -158,7 +184,7 @@
   .title-actions{display:flex;align-items:center;gap:0;padding-right:4px;flex-shrink:0}
   .icon-btn{
     display:flex;align-items:center;justify-content:center;
-    width:32px;height:36px;border:0;border-radius:8px;background:none;color:var(--dim);
+    width:30px;height:36px;border:0;border-radius:8px;background:none;color:var(--dim);
   }
   .icon-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
   .icon-btn:disabled{opacity:.25;cursor:default}
@@ -204,10 +230,21 @@
   </main>
 
   <aside>
+    <div class="tabs" role="tablist" aria-label="Sections">
+      <button type="button" class="tab" role="tab" data-section="docs" aria-selected="true">DOCS<span class="tab-count" data-count="docs"></span></button>
+      <button type="button" class="tab" role="tab" data-section="serie-docs" aria-selected="false">SÉRIE DOCS<span class="tab-count" data-count="serie-docs"></span></button>
+      <button type="button" class="tab" role="tab" data-section="films" aria-selected="false">FILMS<span class="tab-count" data-count="films"></span></button>
+    </div>
+
     <form class="add-form" id="add-form">
-      <textarea id="add-input" rows="1" placeholder="Codes Abyss ou liens, un par ligne"
+      <textarea id="add-input" rows="1" placeholder="Codes Abyss"
              aria-label="Code Abyss ou lien du lecteur, plusieurs possibles, un par ligne"
              autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <select id="add-section" aria-label="Section du titre ajouté">
+        <option value="docs">DOCS</option>
+        <option value="serie-docs">SÉRIE DOCS</option>
+        <option value="films">FILMS</option>
+      </select>
       <button type="submit" class="btn-primary" id="add-btn">Ajouter</button>
     </form>
     <p class="add-status" id="add-status" aria-live="polite" hidden></p>
@@ -238,22 +275,23 @@
    titres.json est absent ou illisible (page ouverte seule, par exemple).
    La liste commune, elle, est titres.json dans le repo : pour ajouter un
    titre, on ajoute un objet en tête du tableau, le dernier ajouté en
-   premier. Format : { "titre": "...", "code": "...", "synopsis": "..." },
-   synopsis optionnel. */
+   premier. Format : { "titre": "...", "code": "...", "section": "docs",
+   "synopsis": "..." }, synopsis optionnel, section valant "docs",
+   "serie-docs" ou "films" ("docs" par défaut si absente). */
 var FALLBACK = [
-  { titre: "Enfants sous influence", code: "-kj9Rda8w" },
-  { titre: "La.rafle.oubliee.2023", code: "8YT7-_TLS" },
-  { titre: "Notre univers quantique", code: "3w-9ZZF7Q" },
-  { titre: "Pêche Interdite", code: "fjRys4zxA" },
-  { titre: "Opioïdes, business et addiction EP2", code: "qlih-igLAS" },
-  { titre: "Opioïdes, business et addiction EP1", code: "1E4esf9df" },
-  { titre: "Manger nous menera a notre perte", code: "Phga5CAjn",
+  { titre: "Enfants sous influence", code: "-kj9Rda8w", section: "docs" },
+  { titre: "La.rafle.oubliee.2023", code: "8YT7-_TLS", section: "docs" },
+  { titre: "Notre univers quantique", code: "3w-9ZZF7Q", section: "docs" },
+  { titre: "Pêche Interdite", code: "fjRys4zxA", section: "docs" },
+  { titre: "Opioïdes, business et addiction EP2", code: "qlih-igLAS", section: "docs" },
+  { titre: "Opioïdes, business et addiction EP1", code: "1E4esf9df", section: "docs" },
+  { titre: "Manger nous menera a notre perte", code: "Phga5CAjn", section: "docs",
     synopsis: "Eating Our Way to Extinction (2021), d'Otto et Ludo Brockway, narration Kate Winslet. Des profondeurs de la forêt amazonienne aux montagnes taïwanaises, en passant par le désert mongol, populations autochtones, personnalités et scientifiques alertent sur l'effondrement écologique lié à notre alimentation et à l'industrie de la viande et du poisson." },
-  { titre: "Le rêve de Léonard", code: "__dIdK048" },
-  { titre: "Bien dans son assiette S01E01", code: "ixoXzp7ys" },
-  { titre: "Bien dans son assiette S01E02", code: "KbCdT9iW7" },
-  { titre: "Bien dans son assiette S01E03", code: "9n8k0B6iB" },
-  { titre: "Bien dans son assiette S01E04", code: "hoUZPI5KZ" }
+  { titre: "Le rêve de Léonard", code: "__dIdK048", section: "docs" },
+  { titre: "Bien dans son assiette S01E01", code: "ixoXzp7ys", section: "serie-docs" },
+  { titre: "Bien dans son assiette S01E02", code: "KbCdT9iW7", section: "serie-docs" },
+  { titre: "Bien dans son assiette S01E03", code: "9n8k0B6iB", section: "serie-docs" },
+  { titre: "Bien dans son assiette S01E04", code: "hoUZPI5KZ", section: "serie-docs" }
 ];
 
 var SELECTED_KEY = "lecteur-abyss:selected-code";
@@ -262,6 +300,29 @@ var LOCAL_KEY = "lecteur-abyss:ajouts-locaux:v1";
 var RENAME_KEY = "lecteur-abyss:renommages:v1";
 var ORDER_KEY = "lecteur-abyss:ordre:v1";
 var HIDDEN_KEY = "lecteur-abyss:masques:v1";
+var SECTION_KEY = "lecteur-abyss:sections:v1";
+var ACTIVE_SECTION_KEY = "lecteur-abyss:section-active";
+
+var SECTIONS = [
+  { id: "docs", label: "DOCS" },
+  { id: "serie-docs", label: "SÉRIE DOCS" },
+  { id: "films", label: "FILMS" }
+];
+
+function normalizeSection(value) {
+  return SECTIONS.some(function (sec) { return sec.id === value; }) ? value : "docs";
+}
+
+function sectionLabel(id) {
+  var found = SECTIONS.find(function (sec) { return sec.id === id; });
+  return found ? found.label : "DOCS";
+}
+
+/* Onglet actif, mémorisé sur l'appareil. */
+var activeSection = "docs";
+try {
+  activeSection = normalizeSection(localStorage.getItem(ACTIVE_SECTION_KEY));
+} catch (e) {}
 
 /* Trois couches : la liste commune (titres.json), les ajouts manuels gardés
    sur l'appareil, et la fusion affichée (locaux en tête, puis commune). */
@@ -273,6 +334,7 @@ var selectedCode = null;
 var renderedCode = null;
 var editingCode = null;
 var confirmingCode = null;
+var movingCode = null;
 try { selectedCode = localStorage.getItem(SELECTED_KEY); } catch (e) {}
 
 /* Synopsis modifiés dans la page : gardés sur l'appareil, par code, et
@@ -307,6 +369,7 @@ function normalizeList(data) {
     result.push({
       titre: titre.trim(),
       code: code,
+      section: normalizeSection(item.section),
       synopsis: typeof item.synopsis === "string" ? item.synopsis.trim() : ""
     });
   });
@@ -324,12 +387,14 @@ function saveLocals() {
 
 /* Surcharges locales sur la liste commune, que la page ne peut pas écrire
    dans le repo : renommages {code: titre}, ordre personnalisé [codes],
-   titres masqués [codes]. Persistées sur l'appareil, appliquées à
+   titres masqués [codes], sections {code: section}. Persistées sur
+   l'appareil, appliquées à
    l'affichage, et reprises dans la copie des changements locaux pour être
    appliquées ensuite à titres.json. */
 var renameOverrides = {};
 var customOrder = [];
 var hiddenCodes = [];
+var sectionOverrides = {};
 try {
   var rawRenames = localStorage.getItem(RENAME_KEY);
   if (rawRenames) {
@@ -352,6 +417,17 @@ try {
       hiddenCodes = parsedHidden.filter(function (c) { return typeof c === "string"; });
     }
   }
+  var rawSections = localStorage.getItem(SECTION_KEY);
+  if (rawSections) {
+    var parsedSections = JSON.parse(rawSections);
+    if (parsedSections && typeof parsedSections === "object" && !Array.isArray(parsedSections)) {
+      Object.keys(parsedSections).forEach(function (code) {
+        if (SECTIONS.some(function (sec) { return sec.id === parsedSections[code]; })) {
+          sectionOverrides[code] = parsedSections[code];
+        }
+      });
+    }
+  }
 } catch (e) {}
 
 function saveOverrides() {
@@ -359,6 +435,7 @@ function saveOverrides() {
     localStorage.setItem(RENAME_KEY, JSON.stringify(renameOverrides));
     localStorage.setItem(ORDER_KEY, JSON.stringify(customOrder));
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenCodes));
+    localStorage.setItem(SECTION_KEY, JSON.stringify(sectionOverrides));
   } catch (e) {}
 }
 
@@ -372,6 +449,8 @@ function baseTitles() {
     .filter(function (t) { return !commonCodes[t.code]; })
     .map(function (t) {
       return { titre: t.titre, titreOriginal: t.titre, code: t.code,
+               section: normalizeSection(t.section),
+               sectionOriginal: normalizeSection(t.section),
                synopsis: t.synopsis || "", local: true };
     })
     .concat(commonTitles
@@ -381,6 +460,8 @@ function baseTitles() {
         return {
           titre: typeof renamed === "string" && renamed.trim() ? renamed : t.titre,
           titreOriginal: t.titre, code: t.code,
+          section: normalizeSection(sectionOverrides[t.code] || t.section),
+          sectionOriginal: normalizeSection(t.section),
           synopsis: t.synopsis || "", local: false
         };
       }));
@@ -436,6 +517,31 @@ var addFormEl = document.getElementById("add-form");
 var addInputEl = document.getElementById("add-input");
 var addBtnEl = document.getElementById("add-btn");
 var addStatusEl = document.getElementById("add-status");
+var addSectionEl = document.getElementById("add-section");
+var tabEls = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+var tabCountEls = {};
+tabEls.forEach(function (tab) {
+  tabCountEls[tab.dataset.section] = tab.querySelector(".tab-count");
+});
+addSectionEl.value = activeSection;
+
+/* Bascule d'onglet : le sélecteur d'ajout suit la section active, un
+   éditeur ouvert dans l'ancienne section se referme. */
+function setActiveSection(id) {
+  activeSection = normalizeSection(id);
+  try { localStorage.setItem(ACTIVE_SECTION_KEY, activeSection); } catch (e) {}
+  addSectionEl.value = activeSection;
+  editingCode = null;
+  confirmingCode = null;
+  movingCode = null;
+  renderList();
+}
+
+tabEls.forEach(function (tab) {
+  tab.addEventListener("click", function () {
+    if (tab.dataset.section !== activeSection) setActiveSection(tab.dataset.section);
+  });
+});
 
 function selected() {
   return titles.find(function (t) { return t.code === selectedCode; }) || null;
@@ -500,18 +606,31 @@ var PLAY_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentCo
 var PENCIL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 var TRASH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
 var UP_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>';
+var MOVE_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13"/><path d="m13 3 4 4-4 4"/><path d="M20 17H7"/><path d="m11 13-4 4 4 4"/></svg>';
 var DOWN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>';
 
 function renderList() {
   var query = searchEl.value.trim().toLowerCase();
+  /* Sans recherche, la liste est celle de la section active ; dès qu'un
+     texte est saisi, la recherche couvre les trois sections et chaque
+     résultat hors section active porte le nom de la sienne. */
   var visible = query
     ? titles.filter(function (t) { return t.titre.toLowerCase().indexOf(query) !== -1; })
-    : titles;
-  var localCount = titles.filter(function (t) { return t.local; }).length;
-  countEl.textContent = titles.length
-    ? titles.length + (titles.length > 1 ? " titres" : " titre") +
-      (localCount ? " · " + localCount + (localCount > 1 ? " locaux" : " local") : "")
-    : "";
+    : titles.filter(function (t) { return t.section === activeSection; });
+  tabEls.forEach(function (tab) {
+    tab.setAttribute("aria-selected",
+      tab.dataset.section === activeSection ? "true" : "false");
+    tabCountEls[tab.dataset.section].textContent =
+      titles.filter(function (t) { return t.section === tab.dataset.section; }).length;
+  });
+  var sectionTitles = titles.filter(function (t) { return t.section === activeSection; });
+  var localCount = sectionTitles.filter(function (t) { return t.local; }).length;
+  countEl.textContent = query
+    ? visible.length + (visible.length > 1 ? " résultats" : " résultat")
+    : (sectionTitles.length
+      ? sectionTitles.length + (sectionTitles.length > 1 ? " titres" : " titre") +
+        (localCount ? " · " + localCount + (localCount > 1 ? " locaux" : " local") : "")
+      : "");
   var changes = buildLocalChanges();
   copyBtn.hidden = !changes.hasAnything;
   copyLabel = changes.hasOverrides
@@ -534,7 +653,16 @@ function renderList() {
     : "Réafficher le titre masqué";
   listEl.innerHTML = "";
 
-  visible.forEach(function (item, visibleIndex) {
+  /* Premier et dernier titre de chaque section : monter/descendre reste
+     dans la section, recherche comprise. */
+  var firstInSection = {};
+  var lastInSection = {};
+  titles.forEach(function (t) {
+    if (!(t.section in firstInSection)) firstInSection[t.section] = t.code;
+    lastInSection[t.section] = t.code;
+  });
+
+  visible.forEach(function (item) {
     var li = document.createElement("li");
     li.className = "title" + (item.code === selectedCode ? " selected" : "");
 
@@ -542,6 +670,8 @@ function renderList() {
       li.appendChild(buildRenameEditor(item));
     } else if (item.code === confirmingCode) {
       li.appendChild(buildDeleteConfirm(item));
+    } else if (item.code === movingCode) {
+      li.appendChild(buildMoveEditor(item));
     } else {
       var selectBtn = document.createElement("button");
       selectBtn.type = "button";
@@ -562,6 +692,12 @@ function renderList() {
         pill.title = "Ajouté sur cet appareil, pas encore dans la liste commune";
         name.appendChild(pill);
       }
+      if (query && item.section !== activeSection) {
+        var sectionPill = document.createElement("span");
+        sectionPill.className = "local-pill";
+        sectionPill.textContent = sectionLabel(item.section);
+        name.appendChild(sectionPill);
+      }
       var code = document.createElement("span");
       code.className = "title-code";
       code.textContent = item.code;
@@ -569,7 +705,14 @@ function renderList() {
       text.appendChild(code);
       selectBtn.appendChild(badge);
       selectBtn.appendChild(text);
-      selectBtn.addEventListener("click", function () { select(item.code); });
+      selectBtn.addEventListener("click", function () {
+        /* Résultat d'une autre section : on bascule sur la sienne et on
+           referme la recherche, la section entière s'affiche. */
+        if (searchEl.value.trim() && item.section !== activeSection) {
+          searchEl.value = "";
+        }
+        select(item.code);
+      });
       li.appendChild(selectBtn);
 
       var actions = document.createElement("span");
@@ -588,17 +731,27 @@ function renderList() {
         return btn;
       }
       actions.appendChild(optionBtn(UP_ICON,
-        "Monter « " + item.titre + " »", "up", visibleIndex === 0,
+        "Monter « " + item.titre + " »", "up",
+        firstInSection[item.section] === item.code,
         function () { moveTitle(item.code, -1); }));
       actions.appendChild(optionBtn(DOWN_ICON,
         "Descendre « " + item.titre + " »", "down",
-        visibleIndex === visible.length - 1,
+        lastInSection[item.section] === item.code,
         function () { moveTitle(item.code, 1); }));
+      actions.appendChild(optionBtn(MOVE_ICON,
+        "Déplacer « " + item.titre + " » vers une autre section", "move", false,
+        function () {
+          movingCode = item.code;
+          editingCode = null;
+          confirmingCode = null;
+          renderList();
+        }));
       actions.appendChild(optionBtn(PENCIL_ICON,
         "Renommer « " + item.titre + " »", "rename", false,
         function () {
           editingCode = item.code;
           confirmingCode = null;
+          movingCode = null;
           renderList();
           var input = listEl.querySelector(".title-editor input");
           if (input) { input.focus(); input.select(); }
@@ -609,6 +762,7 @@ function renderList() {
         function () {
           confirmingCode = item.code;
           editingCode = null;
+          movingCode = null;
           renderList();
         }));
       li.appendChild(actions);
@@ -616,8 +770,12 @@ function renderList() {
     listEl.appendChild(li);
   });
 
-  if (titles.length > 0 && visible.length === 0) {
-    emptyEl.textContent = "Aucun titre ne correspond à « " + searchEl.value.trim() + " ».";
+  if (visible.length === 0) {
+    emptyEl.textContent = query
+      ? "Aucun titre ne correspond à « " + searchEl.value.trim() + " »."
+      : (!commonLoaded
+        ? "Chargement de la liste…"
+        : "Aucun titre dans " + sectionLabel(activeSection) + " pour l'instant.");
     emptyEl.hidden = false;
   } else {
     emptyEl.hidden = true;
@@ -706,9 +864,11 @@ function buildDeleteConfirm(item) {
 
   deleteBtn.addEventListener("click", function () {
     confirmingCode = null;
-    /* Le titre qui prend sa place devient la sélection si c'était lui. */
-    var index = titles.findIndex(function (t) { return t.code === item.code; });
-    var neighbour = titles[index + 1] || titles[index - 1] || null;
+    /* Le titre qui prend sa place dans la section devient la sélection
+       si c'était lui. */
+    var inSection = titles.filter(function (t) { return t.section === item.section; });
+    var index = inSection.findIndex(function (t) { return t.code === item.code; });
+    var neighbour = inSection[index + 1] || inSection[index - 1] || null;
     if (item.local) {
       localTitles = localTitles.filter(function (t) { return t.code !== item.code; });
       saveLocals();
@@ -738,17 +898,78 @@ function buildDeleteConfirm(item) {
   return box;
 }
 
-/* Monter/descendre dans la liste affichée fusionnée : l'échange se fait
-   avec le voisin visible (recherche comprise), et l'ordre complet affiché
-   devient l'ordre personnalisé persisté sur l'appareil. */
+/* Déplacer vers une autre section : directe pour un ajout local,
+   surcharge locale pour un titre de la liste commune. L'onglet suit le
+   titre déplacé, pour voir où il arrive. */
+function buildMoveEditor(item) {
+  var box = document.createElement("div");
+  box.className = "title-editor";
+  var question = document.createElement("p");
+  question.textContent = "Déplacer « " + item.titre + " » vers :";
+  var actions = document.createElement("div");
+  actions.className = "editor-actions";
+  SECTIONS.forEach(function (sec) {
+    if (sec.id === item.section) return;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip";
+    btn.textContent = sec.label;
+    btn.addEventListener("click", function () {
+      movingCode = null;
+      if (item.local) {
+        localTitles.forEach(function (t) {
+          if (t.code === item.code) t.section = sec.id;
+        });
+        saveLocals();
+      } else if (sec.id === item.sectionOriginal) {
+        delete sectionOverrides[item.code];
+        saveOverrides();
+      } else {
+        sectionOverrides[item.code] = sec.id;
+        saveOverrides();
+      }
+      /* Ordre personnalisé existant : le titre arrive en tête de sa
+         nouvelle section, sans toucher au reste de l'ordre. */
+      if (customOrder.length) {
+        rebuildTitles();
+        var order = titles.map(function (t) { return t.code; });
+        order.splice(order.indexOf(item.code), 1);
+        var firstTarget = titles.find(function (t) {
+          return t.section === sec.id && t.code !== item.code;
+        });
+        order.splice(firstTarget ? order.indexOf(firstTarget.code) : 0, 0, item.code);
+        customOrder = order;
+        saveOverrides();
+      }
+      rebuildTitles();
+      setActiveSection(sec.id);
+    });
+    actions.appendChild(btn);
+  });
+  var cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "chip";
+  cancelBtn.textContent = "Annuler";
+  cancelBtn.addEventListener("click", function () {
+    movingCode = null;
+    renderList();
+  });
+  actions.appendChild(cancelBtn);
+  box.appendChild(question);
+  box.appendChild(actions);
+  return box;
+}
+
+/* Monter/descendre dans la section du titre : l'échange se fait avec le
+   voisin de la même section, et l'ordre complet devient l'ordre
+   personnalisé persisté sur l'appareil. */
 function moveTitle(code, direction) {
-  var query = searchEl.value.trim().toLowerCase();
-  var visible = query
-    ? titles.filter(function (t) { return t.titre.toLowerCase().indexOf(query) !== -1; })
-    : titles;
-  var visibleIndex = visible.findIndex(function (t) { return t.code === code; });
-  var neighbour = visible[visibleIndex + direction];
-  if (visibleIndex === -1 || !neighbour) return;
+  var item = titles.find(function (t) { return t.code === code; });
+  if (!item) return;
+  var inSection = titles.filter(function (t) { return t.section === item.section; });
+  var sectionIndex = inSection.findIndex(function (t) { return t.code === code; });
+  var neighbour = inSection[sectionIndex + direction];
+  if (sectionIndex === -1 || !neighbour) return;
   var order = titles.map(function (t) { return t.code; });
   order.splice(order.indexOf(code), 1);
   var neighbourIndex = order.indexOf(neighbour.code);
@@ -776,7 +997,13 @@ unhideBtn.addEventListener("click", function () {
 });
 
 function select(code) {
-  if (code === selectedCode) return;
+  var item = titles.find(function (t) { return t.code === code; });
+  if (item && item.section !== activeSection) {
+    activeSection = item.section;
+    try { localStorage.setItem(ACTIVE_SECTION_KEY, activeSection); } catch (e) {}
+    addSectionEl.value = activeSection;
+  }
+  if (code === selectedCode) { renderList(); return; }
   selectedCode = code;
   try { localStorage.setItem(SELECTED_KEY, code); } catch (e) {}
   renderPlayer();
@@ -1010,6 +1237,9 @@ function handleAdd() {
     return;
   }
   var single = entries.length === 1;
+  /* Section de destination : celle du sélecteur, réglé par défaut sur la
+     section active. Le lot entier y va. */
+  var targetSection = normalizeSection(addSectionEl.value);
 
   /* Anti-doublon complet : un code déjà connu, dans le lot, les ajouts
      locaux ou la liste commune, n'est jamais réajouté. Un titre commun
@@ -1090,6 +1320,7 @@ function handleAdd() {
   addingBatch = true;
   addBtnEl.disabled = true;
   addInputEl.disabled = true;
+  addSectionEl.disabled = true;
   redetectBtn.disabled = true;
   showAddStatus("");
   function updateProgress(doneCount) {
@@ -1106,6 +1337,7 @@ function handleAdd() {
     addingBatch = false;
     addBtnEl.disabled = false;
     addInputEl.disabled = false;
+    addSectionEl.disabled = false;
     addBtnEl.textContent = "Ajouter";
 
     /* Même titre détecté sous un code différent : on ajoute quand même,
@@ -1126,7 +1358,7 @@ function handleAdd() {
       if (!titre) undetected++;
       else if (knownTitles[titre.trim().toLowerCase()]) titleDuplicates++;
       if (titre) knownTitles[titre.trim().toLowerCase()] = true;
-      return { titre: titre || code, code: code, synopsis: "" };
+      return { titre: titre || code, code: code, section: targetSection, synopsis: "" };
     });
 
     /* Le lot entier passe en tête, dans l'ordre collé, ordre personnalisé
@@ -1144,6 +1376,10 @@ function handleAdd() {
     addInputEl.value = illisible.join("\n");
     autoGrowAddInput();
     searchEl.value = "";
+    /* L'onglet suit la section de destination, pour voir l'ajout. */
+    activeSection = targetSection;
+    try { localStorage.setItem(ACTIVE_SECTION_KEY, activeSection); } catch (e) {}
+    addSectionEl.value = activeSection;
     selectedCode = toAdd[0];
     try { localStorage.setItem(SELECTED_KEY, selectedCode); } catch (e) {}
     renderPlayer();
@@ -1182,6 +1418,7 @@ redetectBtn.addEventListener("click", function () {
   addingBatch = true;
   addBtnEl.disabled = true;
   addInputEl.disabled = true;
+  addSectionEl.disabled = true;
   redetectBtn.disabled = true;
   showAddStatus("");
   redetectLabel = "Redétection 0/" + codes.length + "…";
@@ -1205,6 +1442,7 @@ redetectBtn.addEventListener("click", function () {
     addingBatch = false;
     addBtnEl.disabled = false;
     addInputEl.disabled = false;
+    addSectionEl.disabled = false;
     redetectLabel = "Redétecter les titres";
     rebuildTitles();
     var current = selected();
@@ -1239,24 +1477,28 @@ addInputEl.addEventListener("keydown", function (event) {
   }
 });
 
-/* Changements locaux à synchroniser : ajouts (format titres.json, synopsis
-   local compris) et, quand il y en a, surcharges sur la liste commune —
-   renommages, ordre affiché, titres masqués, synopsis modifiés. Sans
-   surcharge, la copie reste le simple tableau d'ajouts. */
+/* Changements locaux à synchroniser : ajouts (format titres.json, section
+   et synopsis local compris) et, quand il y en a, surcharges sur la liste
+   commune — renommages, ordre affiché, titres masqués, sections déplacées,
+   synopsis modifiés. Sans surcharge, la copie reste le simple tableau
+   d'ajouts. */
 function buildLocalChanges() {
   var ajouts = localTitles
     .filter(function (t) {
       return titles.some(function (x) { return x.local && x.code === t.code; });
     })
     .map(function (t) {
-      var item = { titre: t.titre, code: t.code };
+      var item = { titre: t.titre, code: t.code, section: normalizeSection(t.section) };
       var synopsis = synopsisOverrides[t.code];
       if (typeof synopsis === "string" && synopsis.trim()) item.synopsis = synopsis.trim();
       return item;
     });
   var renommages = {};
   var synopsis = {};
+  var sections = {};
   commonTitles.forEach(function (t) {
+    var moved = sectionOverrides[t.code];
+    if (moved && moved !== normalizeSection(t.section)) sections[t.code] = moved;
     var renamed = renameOverrides[t.code];
     if (typeof renamed === "string" && renamed.trim() && renamed !== t.titre) {
       renommages[t.code] = renamed;
@@ -1276,10 +1518,11 @@ function buildLocalChanges() {
     if (displayed.join("\n") !== byDefault.join("\n")) ordre = displayed;
   }
   var hasOverrides = Object.keys(renommages).length > 0 ||
-    Object.keys(synopsis).length > 0 || masques.length > 0 || !!ordre;
+    Object.keys(synopsis).length > 0 || masques.length > 0 || !!ordre ||
+    Object.keys(sections).length > 0;
   return {
     ajouts: ajouts, renommages: renommages, ordre: ordre,
-    masques: masques, synopsis: synopsis,
+    masques: masques, sections: sections, synopsis: synopsis,
     hasOverrides: hasOverrides,
     hasAnything: ajouts.length > 0 || hasOverrides
   };
@@ -1296,6 +1539,7 @@ copyBtn.addEventListener("click", function () {
     if (Object.keys(changes.renommages).length) payload.renommages = changes.renommages;
     if (changes.ordre) payload.ordre = changes.ordre;
     if (changes.masques.length) payload.masques = changes.masques;
+    if (Object.keys(changes.sections).length) payload.sections = changes.sections;
     if (Object.keys(changes.synopsis).length) payload.synopsis = changes.synopsis;
   }
   var text = JSON.stringify(payload, null, 2);
@@ -1364,6 +1608,10 @@ function applyCommon(list, fromFile) {
        retire pour qu'elles ne ressortent plus dans la copie. */
     var overridesChanged = false;
     commonTitles.forEach(function (t) {
+      if (sectionOverrides[t.code] === normalizeSection(t.section)) {
+        delete sectionOverrides[t.code];
+        overridesChanged = true;
+      }
       if (renameOverrides[t.code] === t.titre) {
         delete renameOverrides[t.code];
         overridesChanged = true;
@@ -1380,6 +1628,12 @@ function applyCommon(list, fromFile) {
         overridesChanged = true;
       }
     });
+    Object.keys(sectionOverrides).forEach(function (code) {
+      if (!commonCodes[code]) {
+        delete sectionOverrides[code];
+        overridesChanged = true;
+      }
+    });
     var keptHidden = hiddenCodes.filter(function (code) { return commonCodes[code]; });
     if (keptHidden.length !== hiddenCodes.length) {
       hiddenCodes = keptHidden;
@@ -1389,7 +1643,9 @@ function applyCommon(list, fromFile) {
   }
   rebuildTitles();
   if (!titles.some(function (t) { return t.code === selectedCode; })) {
-    selectedCode = titles.length ? titles[0].code : null;
+    var firstInActive = titles.find(function (t) { return t.section === activeSection; });
+    selectedCode = firstInActive ? firstInActive.code
+      : (titles.length ? titles[0].code : null);
   }
   if (renderedCode !== selectedCode) renderPlayer();
   renderList();
