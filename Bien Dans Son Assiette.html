@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Bien dans son assiette — La preuve par deux</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#e9edf6; --bg2:#d5def2; --card:#fbfcff; --ink:#101c38; --muted:#55648a;
+    --accent:#c24e2a; --line:#c3cde6; --chip:#ffffff;
+    --player:#0a1128; --shadow:0 18px 40px rgba(16,28,56,.16);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#070d1f; --bg2:#0d1730; --card:#101b36; --ink:#e8edfb; --muted:#9fb0d4;
+      --accent:#e06a3f; --line:#26355c; --chip:#16224a;
+      --player:#000; --shadow:0 18px 40px rgba(0,0,0,.4);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *{transition:none!important} }
+  body{
+    margin:0; background:
+      radial-gradient(900px 420px at 85% -80px, var(--bg2), transparent 65%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height:1.5;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 18px 56px}
+  header{padding:18px 2px 8px}
+  .kicker{font-size:.82rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+  h1{
+    font-family:"Bricolage Grotesque","Archivo",sans-serif;
+    font-size:clamp(2.4rem,6vw,4.4rem); line-height:.98; letter-spacing:-.02em;
+    margin:0; font-weight:800; max-width:12ch;
+  }
+  h1 em{font-style:normal;color:var(--accent)}
+  .sub{margin:16px 0 0;font-size:clamp(1rem,2.4vw,1.2rem);color:var(--muted);max-width:62ch}
+  .sub strong{color:var(--ink)}
+  nav.episodes{
+    display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 8px;
+    position:sticky;top:0;z-index:5;padding:12px 0;
+    background:linear-gradient(var(--bg) 78%, transparent);
+  }
+  nav.episodes a{
+    display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;
+    border:1px solid var(--line);border-radius:999px;background:var(--chip);
+    color:var(--ink);text-decoration:none;font-weight:600;font-size:.95rem;
+    transition:border-color .15s, transform .15s;
+  }
+  nav.episodes a:hover, nav.episodes a:focus-visible{border-color:var(--accent);transform:translateY(-1px)}
+  nav.episodes a span{color:var(--accent);font-weight:800}
+  .grid{display:grid;grid-template-columns:1fr;gap:22px;margin-top:18px}
+  @media (min-width:860px){ .grid{grid-template-columns:1fr 1fr} }
+  article{
+    background:var(--card);border:1px solid var(--line);border-radius:20px;
+    overflow:hidden;box-shadow:var(--shadow);scroll-margin-top:84px;
+    display:flex;flex-direction:column;
+  }
+  .player{position:relative;aspect-ratio:16/9;background:var(--player)}
+  .player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+  .meta{padding:18px 20px 20px}
+  .row{display:flex;align-items:baseline;gap:14px}
+  .num{
+    font-family:"Bricolage Grotesque",sans-serif;font-size:2.6rem;font-weight:800;
+    line-height:1;color:var(--accent);min-width:1.4ch;
+  }
+  h2{margin:0;font-size:1.18rem;line-height:1.25}
+  h2 small{display:block;margin-top:4px;font-size:.85rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Saison 1 · 4 épisodes</p>
+    <h1>Bien dans son <em>assiette</em></h1>
+    <p class="sub"><strong>La preuve par deux.</strong> Les quatre épisodes, intégrés ci-dessous en lecteurs 16/9. Lance un épisode directement dans la page.</p>
+  </header>
+
+  <nav class="episodes" aria-label="Aller à un épisode">
+    <a href="#episode-1"><span>01</span> Épisode 1</a>
+    <a href="#episode-2"><span>02</span> Épisode 2</a>
+    <a href="#episode-3"><span>03</span> Épisode 3</a>
+    <a href="#episode-4"><span>04</span> Épisode 4</a>
+  </nav>
+
+  <main class="grid">
+    <article id="episode-1">
+      <div class="player">
+        <iframe src="https://abyssplayer.com/?v=ixoXzp7ys" title="Bien dans son assiette, la preuve par deux — épisode 1" loading="lazy" scrolling="no" allowfullscreen></iframe>
+      </div>
+      <div class="meta">
+        <div class="row">
+          <div class="num" aria-hidden="true">1</div>
+          <h2>Épisode 1 <small>S01E01</small></h2>
+        </div>
+      </div>
+    </article>
+
+    <article id="episode-2">
+      <div class="player">
+        <iframe src="https://abyssplayer.com/?v=KbCdT9iW7" title="Bien dans son assiette, la preuve par deux — épisode 2" loading="lazy" scrolling="no" allowfullscreen></iframe>
+      </div>
+      <div class="meta">
+        <div class="row">
+          <div class="num" aria-hidden="true">2</div>
+          <h2>Épisode 2 <small>S01E02</small></h2>
+        </div>
+      </div>
+    </article>
+
+    <article id="episode-3">
+      <div class="player">
+        <iframe src="https://abyssplayer.com/?v=9n8k0B6iB" title="Bien dans son assiette, la preuve par deux — épisode 3" loading="lazy" scrolling="no" allowfullscreen></iframe>
+      </div>
+      <div class="meta">
+        <div class="row">
+          <div class="num" aria-hidden="true">3</div>
+          <h2>Épisode 3 <small>S01E03</small></h2>
+        </div>
+      </div>
+    </article>
+
+    <article id="episode-4">
+      <div class="player">
+        <iframe src="https://abyssplayer.com/?v=hoUZPI5KZ" title="Bien dans son assiette, la preuve par deux — épisode 4" loading="lazy" scrolling="no" allowfullscreen></iframe>
+      </div>
+      <div class="meta">
+        <div class="row">
+          <div class="num" aria-hidden="true">4</div>
+          <h2>Épisode 4 <small>S01E04</small></h2>
+        </div>
+      </div>
+    </article>
+  </main>
+</div>
+</body>
+</html>
